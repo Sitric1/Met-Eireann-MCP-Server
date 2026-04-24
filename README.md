@@ -33,6 +33,7 @@ meteorological service. Ask your AI assistant about Irish weather in plain Engli
 | `get_todays_weather` | Live hourly observations from a named weather station |
 | `get_coastal_forecast` | Coastal reports and sea crossing forecasts |
 | `get_farming_forecast` | Farming commentary — rain outlook and drying conditions |
+| `get_station_details` | List available weather station names for observations queries |
 
 ---
 
@@ -103,14 +104,15 @@ npm run start  # Run compiled server
 ## Roadmap
 
 - [x] Project setup
-- [ ] `get_forecast` — point forecast by coordinates
-- [ ] `get_county_forecast` — county-level forecast
-- [ ] `get_warnings` — active weather warnings
-- [ ] `get_national_forecast` — national forecast + outlook
-- [ ] `get_regional_forecast` — regional forecasts
-- [ ] `get_todays_weather` — live station observations
-- [ ] `get_coastal_forecast` — coastal and sea crossing reports
-- [ ] `get_farming_forecast` — farming commentary
+- [x] `get_forecast` — point forecast by coordinates
+- [x] `get_county_forecast` — county-level forecast
+- [x] `get_warnings` — active weather warnings
+- [x] `get_national_forecast` — national forecast + outlook
+- [x] `get_regional_forecast` — regional forecasts
+- [x] `get_todays_weather` — live station observations
+- [x] `get_coastal_forecast` — coastal and sea crossing reports
+- [x] `get_farming_forecast` — farming commentary
+- [x] `get_station_details` — station name discovery
 
 ---
 
