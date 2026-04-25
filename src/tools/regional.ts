@@ -4,12 +4,13 @@ import { compactText, formatToolError } from "./utils.js";
 
 type RegionalResponse = {
   regionalForecast?: {
+    region?: string;
     issued?: string;
     today?: string;
     tonight?: string;
     tomorrow?: string;
-    outlook?: string;
     pollen?: string;
+    solar_uv?: string;
   };
 };
 
@@ -22,12 +23,13 @@ export async function getRegionalForecast(regionInput: string): Promise<string> 
   try {
     const data = await query<RegionalResponse>(`{
       regionalForecast(region: ${region}) {
+        region
         issued
         today
         tonight
         tomorrow
-        outlook
         pollen
+        solar_uv
       }
     }`);
 
@@ -37,13 +39,13 @@ export async function getRegionalForecast(regionInput: string): Promise<string> 
     }
 
     return [
-      `Region: ${region}`,
+      `Region: ${forecast.region ?? region}`,
       `Issued: ${forecast.issued ?? "n/a"}`,
       `Today: ${compactText(forecast.today) || "n/a"}`,
       `Tonight: ${compactText(forecast.tonight) || "n/a"}`,
       `Tomorrow: ${compactText(forecast.tomorrow) || "n/a"}`,
-      `Outlook: ${compactText(forecast.outlook) || "n/a"}`,
       `Pollen: ${compactText(forecast.pollen) || "n/a"}`,
+      `Solar UV: ${compactText(forecast.solar_uv) || "n/a"}`,
       "Also review get_warnings for active warnings."
     ].join("\n");
   } catch (error) {

@@ -7,8 +7,9 @@ type TodaysWeatherResponse = {
       reportTime?: string;
       temperature?: string;
       weatherDescription?: string;
+      windSpeed?: string;
       cardinalWindDirection?: string;
-      symbol?: string;
+      rainfall?: string;
     }>;
   };
 };
@@ -26,8 +27,9 @@ export async function getTodaysWeather(station: string): Promise<string> {
           reportTime
           temperature
           weatherDescription
+          windSpeed
           cardinalWindDirection
-          symbol
+          rainfall
         }
       }
     }`);
@@ -39,7 +41,7 @@ export async function getTodaysWeather(station: string): Promise<string> {
 
     const lines = hours.slice(0, 12).map((hour) => {
       const summary = compactText(hour.weatherDescription) || "No description";
-      return `- ${hour.reportTime ?? "n/a"}: ${hour.temperature ?? "n/a"}C, ${summary}, wind ${hour.cardinalWindDirection ?? "n/a"} (symbol ${hour.symbol ?? "n/a"})`;
+      return `- ${hour.reportTime ?? "n/a"}: ${hour.temperature ?? "n/a"}C, ${summary}, wind ${hour.windSpeed ?? "n/a"} km/h ${hour.cardinalWindDirection ?? "n/a"}, rain ${hour.rainfall?.trim() ?? "n/a"} mm`;
     });
 
     return [`Today's observations for ${stationToken}:`, ...lines].join("\n");

@@ -3,8 +3,11 @@ import { compactText, formatToolError } from "./utils.js";
 
 type NationalResponse = {
   nationalForecast?: {
+    region?: string;
     issued?: string;
     today?: string;
+    tonight?: string;
+    tomorrow?: string;
     outlook?: string;
   };
 };
@@ -13,8 +16,11 @@ export async function getNationalForecast(): Promise<string> {
   try {
     const data = await query<NationalResponse>(`{
       nationalForecast {
+        region
         issued
         today
+        tonight
+        tomorrow
         outlook
       }
     }`);
@@ -25,8 +31,11 @@ export async function getNationalForecast(): Promise<string> {
     }
 
     return [
+      `Region: ${forecast.region ?? "National"}`,
       `Issued: ${forecast.issued ?? "n/a"}`,
       `Today: ${compactText(forecast.today) || "No summary available."}`,
+      `Tonight: ${compactText(forecast.tonight) || "n/a"}`,
+      `Tomorrow: ${compactText(forecast.tomorrow) || "n/a"}`,
       `Outlook: ${compactText(forecast.outlook) || "No outlook available."}`,
       "Also check get_warnings for active weather warnings."
     ].join("\n");

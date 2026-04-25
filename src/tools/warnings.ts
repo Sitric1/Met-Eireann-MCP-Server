@@ -57,6 +57,12 @@ export async function getWarnings(): Promise<string> {
       ...lines
     ].join("\n");
   } catch (error) {
+    // The warnings endpoint returns a 404-style GraphQL error when there are no active warnings.
+    // Treat this as "no warnings" rather than a server error.
+    const msg = error instanceof Error ? error.message : "";
+    if (msg.includes("404") || msg.toLowerCase().includes("couldn't get data")) {
+      return "No active weather warnings at this time.";
+    }
     return formatToolError("get_warnings", error);
   }
 }
