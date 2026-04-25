@@ -1,5 +1,5 @@
 {
-  "name": "met-eireann-mcp",
+  "name": "Met-Eireann-MCP-Server",
   "version": "0.1.0",
   "description": "MCP server exposing Met Eireann weather data via weather.apis.ie",
   "type": "module",

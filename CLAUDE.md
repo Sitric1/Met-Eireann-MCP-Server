@@ -40,7 +40,7 @@ displayed alongside any forecast data. Handle this in tool descriptions.
 ## Project Structure
 
 ```
-met-eireann-mcp/
+Met-Eireann-MCP-Server/
 ├── src/
 │   ├── index.ts              # MCP server entry point, tool registration
 │   ├── tools/
@@ -150,7 +150,7 @@ Use `stationNames` query to get full list at runtime.
   "mcpServers": {
     "met-eireann": {
       "command": "node",
-      "args": ["/absolute/path/to/met-eireann-mcp/dist/index.js"]
+      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/dist/index.js"]
     }
   }
 }
