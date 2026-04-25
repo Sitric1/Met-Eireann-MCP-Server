@@ -63,7 +63,7 @@ Add to your `claude_desktop_config.json`
   "mcpServers": {
     "met-eireann": {
       "command": "node",
-      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/dist/index.js"]
+      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/dist/src/index.js"]
     }
   }
 }

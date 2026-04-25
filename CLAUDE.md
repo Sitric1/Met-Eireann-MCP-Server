@@ -150,7 +150,7 @@ Use `stationNames` query to get full list at runtime.
   "mcpServers": {
     "met-eireann": {
       "command": "node",
-      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/dist/index.js"]
+      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/dist/src/index.js"]
     }
   }
 }
