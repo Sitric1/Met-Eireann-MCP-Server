@@ -47,7 +47,7 @@ meteorological service. Ask your AI assistant about Irish weather in plain Engli
 ### Install
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/Met-Eireann-MCP-Server
+git clone https://github.com/Sitric1/Met-Eireann-MCP-Server
 cd Met-Eireann-MCP-Server
 npm install
 npm run build
