@@ -47,8 +47,8 @@ meteorological service. Ask your AI assistant about Irish weather in plain Engli
 ### Install
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/met-eireann-mcp
-cd met-eireann-mcp
+git clone https://github.com/Sitric1/Met-Eireann-MCP-Server
+cd Met-Eireann-MCP-Server
 npm install
 npm run build
 ```
@@ -63,7 +63,7 @@ Add to your `claude_desktop_config.json`
   "mcpServers": {
     "met-eireann": {
       "command": "node",
-      "args": ["/absolute/path/to/met-eireann-mcp/dist/index.js"]
+      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/dist/index.js"]
     }
   }
 }
