@@ -1,0 +1,269 @@
+"""Business logic: XML parsing, caching, and LLM-friendly formatting."""
+
+import logging
+from datetime import datetime, timezone
+from typing import Any
+from xml.etree import ElementTree as ET
+
+from cachetools import TTLCache
+
+from src.clients.met_eireann import MetEireannClient
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# City → (lat, lon) registry
+# ---------------------------------------------------------------------------
+
+IRISH_LOCATIONS: dict[str, tuple[float, float]] = {
+    "dublin": (53.3498, -6.2603),
+    "cork": (51.8985, -8.4756),
+    "galway": (53.2707, -9.0568),
+    "limerick": (52.6638, -8.6267),
+    "waterford": (52.2593, -7.1101),
+    "kilkenny": (52.6541, -7.2448),
+    "sligo": (54.2697, -8.4694),
+    "wexford": (52.3369, -6.4633),
+    "drogheda": (53.7145, -6.3506),
+    "dundalk": (54.0038, -6.4147),
+    "tralee": (52.2675, -9.7032),
+    "ennis": (52.8435, -8.9863),
+    "athlone": (53.4225, -7.9403),
+    "letterkenny": (54.9558, -7.7336),
+    "mullingar": (53.5244, -7.3378),
+    "belmullet": (54.2240, -9.9897),
+    "malin head": (55.3667, -7.3333),
+    "shannon": (52.7027, -8.9224),
+    "rosslare": (52.2556, -6.3394),
+    "valentia": (51.9372, -10.2753),
+    "carlow": (52.8408, -6.9261),
+    "cavan": (53.9908, -7.3601),
+    "donegal": (54.6543, -8.1100),
+    "kildare": (53.1578, -6.9109),
+    "laois": (52.9943, -7.3318),
+    "leitrim": (54.1235, -8.0016),
+    "longford": (53.7276, -7.7992),
+    "louth": (53.9255, -6.4819),
+    "mayo": (53.8477, -9.2989),
+    "meath": (53.6055, -6.6564),
+    "monaghan": (54.2490, -6.9683),
+    "offaly": (53.2730, -7.4941),
+    "roscommon": (53.6254, -8.1890),
+    "tipperary": (52.4735, -8.1619),
+    "westmeath": (53.5247, -7.4630),
+    "wicklow": (52.9808, -6.0440),
+    "clare": (52.9045, -8.9808),
+    "kerry": (52.1545, -9.5669),
+}
+
+# Cache up to 256 location results for 10 minutes each.
+_cache: TTLCache = TTLCache(maxsize=256, ttl=600)
+
+
+# ---------------------------------------------------------------------------
+# XML parsing
+# ---------------------------------------------------------------------------
+
+def _float_attr(el: ET.Element | None, attr: str, default: float | None = None) -> float | None:
+    if el is None:
+        return default
+    raw = el.get(attr)
+    if raw is None:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _parse_xml(root: ET.Element) -> list[dict[str, Any]]:
+    """Parse locationforecast XML into a flat list of normalized dicts.
+
+    Each dict has at minimum "from" and "to" ISO timestamps.
+    Point-in-time entries (from==to) carry temperature/wind/humidity.
+    Period entries (from!=to) carry precipitation and weather symbol.
+    """
+    forecasts: list[dict[str, Any]] = []
+    product = root.find(".//product[@class='pointforecast']")
+    if product is None:
+        logger.warning("No pointforecast product found in XML")
+        return forecasts
+
+    for time_el in product.findall("time"):
+        from_ts = time_el.get("from", "")
+        to_ts = time_el.get("to", "")
+        loc = time_el.find("location")
+        if loc is None:
+            continue
+
+        entry: dict[str, Any] = {"from": from_ts, "to": to_ts, "is_period": from_ts != to_ts}
+
+        temp = loc.find("temperature")
+        if temp is not None:
+            entry["temperature_c"] = _float_attr(temp, "value")
+
+        wind_speed = loc.find("windSpeed")
+        if wind_speed is not None:
+            entry["wind_mps"] = _float_attr(wind_speed, "mps")
+            entry["wind_beaufort"] = _float_attr(wind_speed, "beaufort")
+            entry["wind_name"] = wind_speed.get("name", "")
+
+        wind_dir = loc.find("windDirection")
+        if wind_dir is not None:
+            entry["wind_dir"] = wind_dir.get("name", "")
+            entry["wind_deg"] = _float_attr(wind_dir, "deg")
+
+        gust = loc.find("windGust")
+        if gust is not None:
+            entry["gust_mps"] = _float_attr(gust, "mps")
+
+        humidity = loc.find("humidity")
+        if humidity is not None:
+            entry["humidity_pct"] = _float_attr(humidity, "value")
+
+        pressure = loc.find("pressure")
+        if pressure is not None:
+            entry["pressure_hpa"] = _float_attr(pressure, "value")
+
+        cloud = loc.find("cloudiness")
+        if cloud is not None:
+            entry["cloud_pct"] = _float_attr(cloud, "percent")
+
+        dew = loc.find("dewpointTemperature")
+        if dew is not None:
+            entry["dewpoint_c"] = _float_attr(dew, "value")
+
+        precip = loc.find("precipitation")
+        if precip is not None:
+            entry["precip_mm"] = _float_attr(precip, "value")
+
+        symbol = loc.find("symbol")
+        if symbol is not None:
+            entry["symbol"] = symbol.get("id", "")
+
+        forecasts.append(entry)
+
+    return forecasts
+
+
+def _mps_to_kmh(mps: float | None) -> str:
+    if mps is None:
+        return "n/a"
+    return f"{mps * 3.6:.0f}"
+
+
+def _fmt_time(iso: str) -> str:
+    try:
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        return dt.strftime("%a %d %b %H:%M UTC")
+    except ValueError:
+        return iso
+
+
+def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int = 24) -> str:
+    """Produce LLM-friendly text from parsed forecast dicts.
+
+    Merges point-in-time entries with the next period's precipitation.
+    """
+    # Split into point-in-time and period entries.
+    instant = [f for f in forecasts if not f["is_period"]]
+    periods = {f["from"]: f for f in forecasts if f["is_period"]}
+
+    if not instant:
+        return "No forecast data available."
+
+    lines: list[str] = []
+    for entry in instant[:max_entries]:
+        time_str = _fmt_time(entry["from"])
+        parts: list[str] = [time_str]
+
+        temp = entry.get("temperature_c")
+        parts.append(f"Temp: {temp:.1f}°C" if temp is not None else "Temp: n/a")
+
+        humidity = entry.get("humidity_pct")
+        if humidity is not None:
+            parts.append(f"Humidity: {humidity:.0f}%")
+
+        wind_mps = entry.get("wind_mps")
+        wind_dir = entry.get("wind_dir", "")
+        wind_name = entry.get("wind_name", "")
+        parts.append(f"Wind: {_mps_to_kmh(wind_mps)} km/h {wind_dir} ({wind_name})")
+
+        gust = entry.get("gust_mps")
+        if gust is not None:
+            parts.append(f"Gusts: {_mps_to_kmh(gust)} km/h")
+
+        pressure = entry.get("pressure_hpa")
+        if pressure is not None:
+            parts.append(f"Pressure: {pressure:.0f} hPa")
+
+        cloud = entry.get("cloud_pct")
+        if cloud is not None:
+            parts.append(f"Cloud: {cloud:.0f}%")
+
+        # Pick up precipitation from the matching period entry.
+        period = periods.get(entry["from"])
+        if period:
+            precip = period.get("precip_mm")
+            if precip is not None:
+                parts.append(f"Precip: {precip:.1f} mm")
+            symbol = period.get("symbol")
+            if symbol:
+                parts.append(f"({symbol})")
+
+        lines.append(" | ".join(parts))
+
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Service
+# ---------------------------------------------------------------------------
+
+class ForecastService:
+    """High-level forecast operations with caching."""
+
+    def __init__(self, client: MetEireannClient | None = None) -> None:
+        self._client = client or MetEireannClient()
+
+    def get_point_forecast(self, lat: float, lon: float) -> str:
+        """Return LLM-friendly 24-hour forecast for (lat, lon)."""
+        cache_key = (round(lat, 4), round(lon, 4))
+        if cache_key in _cache:
+            logger.debug("Cache hit for %s", cache_key)
+            return _cache[cache_key]  # type: ignore[return-value]
+
+        try:
+            root = self._client.get_point_forecast(lat, lon)
+            forecasts = _parse_xml(root)
+            result = _format_forecasts(forecasts)
+        except ValueError as exc:
+            result = f"Invalid request: {exc}"
+        except ConnectionError as exc:
+            result = f"Met Éireann API is currently unreachable: {exc}"
+        except Exception as exc:
+            logger.exception("Unexpected forecast error for (%s, %s)", lat, lon)
+            result = f"Unexpected error fetching forecast: {exc}"
+
+        _cache[cache_key] = result
+        return result
+
+    def get_dublin_forecast(self) -> str:
+        lat, lon = IRISH_LOCATIONS["dublin"]
+        return self.get_point_forecast(lat, lon)
+
+    def get_city_forecast(self, city: str) -> str:
+        """Return forecast for a named Irish city or county."""
+        key = city.lower().strip()
+        coords = IRISH_LOCATIONS.get(key)
+        if coords is None:
+            available = ", ".join(sorted(IRISH_LOCATIONS))
+            return (
+                f"Unknown location '{city}'. "
+                f"Available locations: {available}"
+            )
+        lat, lon = coords
+        return self.get_point_forecast(lat, lon)
+
+    def health_check(self) -> dict:
+        return self._client.health_check()

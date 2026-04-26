@@ -1,127 +1,139 @@
-# 🌦️ Met Éireann MCP Server
+# Met Éireann MCP Server
 
-> Irish weather data for your AI assistant — no API key required.
+An MCP (Model Context Protocol) server that exposes Irish weather forecasts to AI assistants via the **official Met Éireann Open Access Forecast API**.
 
-An unofficial [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server
-providing weather data from [Met Éireann](https://www.met.ie), Ireland's national
-meteorological service. Ask your AI assistant about Irish weather in plain English.
+```
+http://openaccess.pf.api.met.ie/metno-wdb2ts/locationforecast
+```
 
-> **Disclaimer:** Not affiliated with or endorsed by Met Éireann. Data sourced from
-> their open data feeds via [weather.apis.ie](https://weather.apis.ie).
-
----
-
-## Example Prompts
-
-> *"What's the weather forecast for Galway this weekend?"*
-> *"Are there any weather warnings active in Ireland right now?"*
-> *"Give me the farming forecast for this week."*
-> *"What's the sea crossing forecast for Dublin to Holyhead?"*
-> *"What's the national weather outlook for the next few days?"*
+No API key required. All data is public open data from Met Éireann.
 
 ---
 
-## Tools
+## Data Source
+
+**Official API:** `http://openaccess.pf.api.met.ie/metno-wdb2ts/locationforecast`
+
+Query parameters:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `lat` | float | Latitude (−90 to 90) |
+| `long` | float | Longitude (−180 to 180) |
+
+Example:
+
+```
+http://openaccess.pf.api.met.ie/metno-wdb2ts/locationforecast?lat=53.3498&long=-6.2603
+```
+
+The API returns XML in the [Met.no locationforecast 1.9](https://api.met.no/weatherapi/locationforecast/1.9/documentation) format. This server parses the XML and converts it to LLM-friendly plain text.
+
+**Licence:** Met Éireann open data is published under the [Met Éireann Open Data Licence](https://www.met.ie/climate/available-data/historical-data).
+
+---
+
+## MCP Tools
 
 | Tool | Description |
 |------|-------------|
-| `get_forecast` | Detailed point forecast by latitude/longitude (up to 10 days) |
-| `get_county_forecast` | 4-day min/max forecast for any Irish county |
-| `get_warnings` | Active Met Éireann weather warnings with severity level |
-| `get_national_forecast` | Today's national forecast and extended outlook |
-| `get_regional_forecast` | Forecast for Connacht, Leinster, Munster, Ulster, or Dublin |
-| `get_todays_weather` | Live hourly observations from a named weather station |
-| `get_coastal_forecast` | Coastal reports and sea crossing forecasts |
-| `get_farming_forecast` | Farming commentary — rain outlook and drying conditions |
-| `get_station_details` | List available weather station names for observations queries |
+| `get_weather(lat, lon)` | 24-hour forecast for any coordinate |
+| `get_dublin_weather()` | Forecast for Dublin (53.3498, −6.2603) |
+| `get_forecast_by_city(city)` | Forecast for a named Irish city or county |
+| `get_weather_alerts()` | Guidance on where to find active warnings |
+| `api_status()` | Check API connectivity |
+
+### Supported locations for `get_forecast_by_city`
+
+All 26 counties plus major towns: Dublin, Cork, Galway, Limerick, Waterford, Kilkenny, Sligo, Wexford, Drogheda, Dundalk, Tralee, Ennis, Athlone, Letterkenny, Mullingar, Belmullet, Malin Head, Shannon, Rosslare, Valentia, and all county names.
 
 ---
 
-## Quick Start
+## Setup
 
-### Prerequisites
+### Requirements
 
-- Node.js 18+
-- Claude Desktop (or any MCP-compatible client)
+- Python 3.11+
+- pip
 
 ### Install
 
 ```bash
-git clone https://github.com/Sitric1/Met-Eireann-MCP-Server
+git clone https://github.com/Sitric1/Met-Eireann-MCP-Server.git
 cd Met-Eireann-MCP-Server
-npm install
-npm run build
+pip install -e ".[dev]"
 ```
 
-### Configure Claude Desktop
+### Run
 
-Add to your `claude_desktop_config.json`
-(`~/Library/Application Support/Claude/` on Mac, `%APPDATA%\Claude\` on Windows):
+```bash
+python main.py
+```
+
+### Claude Desktop config
+
+Add to `claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "met-eireann": {
-      "command": "node",
-      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/dist/src/index.js"]
+      "command": "python",
+      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/main.py"]
     }
   }
 }
 ```
 
-Restart Claude Desktop. The weather tools will be available immediately.
-
----
-
-## No API Key Required
-
-All data comes from Met Éireann's public open data feeds. No account, no signup,
-no rate limit concerns for normal use.
-
----
-
-## Data Sources
-
-- **Forecasts & observations:** [weather.apis.ie](https://weather.apis.ie) — a
-  community GraphQL wrapper around Met Éireann's open XML feeds
-- **Original data:** [met.ie open data](https://www.met.ie/climate/available-data/historical-data)
-
-Weather warnings are included in relevant tool responses in accordance with the
-Met Éireann open data licence.
-
 ---
 
 ## Development
 
+### Run tests
+
 ```bash
-npm run dev    # Run with hot reload (tsx)
-npm run build  # Compile TypeScript to dist/
-npm run start  # Run compiled server
+pytest
+pytest --cov=src
 ```
 
+### Project structure
+
+```
+Met-Eireann-MCP-Server/
+├── main.py                          # MCP server entry point
+├── pyproject.toml
+├── src/
+│   ├── clients/
+│   │   └── met_eireann.py           # HTTP client (retries, rate limiting, XML fetch)
+│   ├── services/
+│   │   └── forecast_service.py      # XML parsing, caching, formatting
+│   └── tools/
+│       └── weather_tools.py         # MCP tool registrations
+└── tests/
+    ├── test_client.py
+    ├── test_service.py
+    └── test_tools.py
+```
+
+### Reliability features
+
+- **Timeout:** 20s per request
+- **Retries:** up to 3 attempts with exponential backoff (1s, 2s)
+- **Rate limiting:** minimum 1s between outgoing requests
+- **Caching:** 10-minute TTL per coordinate (up to 256 entries)
+- **User-Agent:** identifies requests to Met Éireann
+- **Graceful errors:** all tool failures return a readable string, never raise
+
 ---
 
-## Roadmap
+## Limitations
 
-- [x] Project setup
-- [x] `get_forecast` — point forecast by coordinates
-- [x] `get_county_forecast` — county-level forecast
-- [x] `get_warnings` — active weather warnings
-- [x] `get_national_forecast` — national forecast + outlook
-- [x] `get_regional_forecast` — regional forecasts
-- [x] `get_todays_weather` — live station observations
-- [x] `get_coastal_forecast` — coastal and sea crossing reports
-- [x] `get_farming_forecast` — farming commentary
-- [x] `get_station_details` — station name discovery
-
----
-
-## Contributing
-
-PRs welcome. Open an issue first for anything beyond small fixes.
+- The point forecast API covers Ireland and nearby waters only.
+- Weather alerts are not included in the point forecast API — see `get_weather_alerts()` for the official warnings page.
+- Forecast resolution is hourly for the first 48 hours, then 6-hourly.
 
 ---
 
 ## Licence
 
-MIT
+MIT — see [LICENCE](LICENCE).

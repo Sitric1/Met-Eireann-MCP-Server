@@ -1,4 +1,24 @@
-node_modules
-dist
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+dist/
+build/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node (legacy — kept to avoid tracking if node_modules reappears)
+node_modules/
+
+# OS
 .DS_Store
-npm-debug.log*
+
+# IDE
+.idea/
+.vscode/
