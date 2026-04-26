@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in improving the Met Eireann MCP Server.
+Thanks for your interest in improving the Met Éireann MCP Server.
 
 ## Getting started
 
@@ -8,41 +8,42 @@ Thanks for your interest in improving the Met Eireann MCP Server.
 2. Install dependencies:
 
 ```bash
-npm install
+pip install -e ".[dev]"
 ```
 
-3. Run tests and build before opening a PR:
+3. Run tests before opening a PR:
 
 ```bash
-npm test
-npm run build
+pytest
 ```
 
 ## Development guidelines
 
-- Use TypeScript strict mode conventions already used in `src/`.
-- Keep GraphQL API calls in `src/api/graphql.ts` via the shared `query()` helper.
-- Add user-friendly tool output (plain readable text), not raw JSON.
-- Validate tool inputs before calling upstream APIs.
-- Add or update tests in `tests/` when behavior changes.
+- Python 3.11+, type annotations throughout.
+- HTTP calls belong in `src/clients/met_eireann.py` only — no inline fetches elsewhere.
+- Business logic and formatting belong in `src/services/forecast_service.py`.
+- MCP tool definitions belong in `src/tools/weather_tools.py`.
+- Add user-friendly tool output (plain readable text), not raw XML or dicts.
+- Validate tool inputs before calling the service layer (e.g. valid city name check).
+- Add or update tests in `tests/` when behaviour changes.
 
 ## Pull requests
 
 When opening a pull request:
 
 - Explain what changed and why.
-- Include test evidence (`npm test`, `npm run build` output summary).
+- Include test evidence (`pytest` output summary).
 - Keep changes focused and reviewable.
-- Update `README.md` and `CHANGELOG.md` if behavior or tooling changes.
+- Update `README.md` and `CHANGELOG.md` if behaviour or tooling changes.
 
 ## Issues
 
 For bug reports, include:
 
 - Steps to reproduce
-- Expected behavior
-- Actual behavior
-- Environment details (Node version, OS, MCP client)
+- Expected behaviour
+- Actual behaviour
+- Environment details (Python version, OS, MCP client)
 
 ## Code of conduct
 

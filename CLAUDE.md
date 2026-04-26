@@ -3,25 +3,23 @@
 ## Project Overview
 
 A Model Context Protocol (MCP) server exposing Irish weather data from Met Éireann
-to AI assistants. Zero auth required — all data is from public open data feeds via
-the `weather.apis.ie` GraphQL wrapper.
+to AI assistants. Zero auth required — all data is from the official Met Éireann
+Open Access Forecast API.
 
 Users can ask their AI things like:
 - "What's the weather forecast for Dublin this weekend?"
-- "Are there any weather warnings active in Ireland right now?"
-- "What's the farming forecast this week?"
-- "Is there a sea crossing forecast for Dublin to Holyhead?"
+- "What's the forecast for Cork tomorrow?"
+- "What's the weather like in Galway right now?"
 
 ## Data Source
 
-All data flows through one GraphQL endpoint:
+All data flows through the official Met Éireann Open Access Forecast API:
 
 ```
-https://weather.apis.ie/weather/api
+http://openaccess.pf.api.met.ie/metno-wdb2ts/locationforecast
 ```
 
-This is a community-built GraphQL wrapper around Met Éireann's official open data
-XML feeds. No API key required. No user signup needed.
+No API key required. No user signup needed. Returns XML (locationforecast schema).
 
 Original Met Éireann open data: https://www.met.ie/climate/available-data/historical-data
 
@@ -30,118 +28,95 @@ displayed alongside any forecast data. Handle this in tool descriptions.
 
 ## Tech Stack
 
-- **Runtime:** Node.js (TypeScript)
-- **MCP SDK:** `@modelcontextprotocol/sdk`
-- **HTTP client:** native `fetch` (Node 18+)
-- **Build:** `tsc`
-- **Dev runner:** `tsx`
-- **Package manager:** `npm`
+- **Runtime:** Python 3.11+
+- **MCP SDK:** `mcp[cli]`
+- **HTTP client:** `httpx`
+- **XML parsing:** `xml.etree.ElementTree` (stdlib)
+- **Caching:** `cachetools` (TTLCache, 10-minute TTL)
+- **Package manager:** `pip` / `pyproject.toml`
 
 ## Project Structure
 
 ```
 Met-Eireann-MCP-Server/
 ├── src/
-│   ├── index.ts              # MCP server entry point, tool registration
-│   ├── tools/
-│   │   ├── forecast.ts       # Point forecast by lat/long
-│   │   ├── countyForecast.ts # Forecast by county name
-│   │   ├── warnings.ts       # Active weather warnings
-│   │   ├── regional.ts       # Regional forecast (Connacht, Leinster, etc.)
-│   │   ├── national.ts       # National forecast + outlook
-│   │   ├── todaysWeather.ts  # Current day observations by station
-│   │   ├── coastal.ts        # Coastal and sea crossing reports
-│   │   └── farming.ts        # Farming commentary
-│   ├── api/
-│   │   └── graphql.ts        # Single reusable GraphQL fetch helper
-│   └── types.ts              # Shared TypeScript types
+│   ├── __init__.py
+│   ├── clients/
+│   │   └── met_eireann.py        # HTTP client: fetches & parses XML
+│   ├── services/
+│   │   └── forecast_service.py   # XML parsing, caching, LLM-friendly formatting
+│   └── tools/
+│       └── weather_tools.py      # MCP tool definitions
+├── tests/
+│   ├── test_client.py
+│   ├── test_service.py
+│   └── test_tools.py
+├── main.py                       # MCP server entry point
+├── pyproject.toml
 ├── CLAUDE.md
-├── README.md
-├── package.json
-└── tsconfig.json
+└── README.md
 ```
 
-## GraphQL Helper Pattern
+## Architecture
 
-All tools must use the shared helper — never inline fetch calls:
-
-```typescript
-// src/api/graphql.ts
-export async function query<T>(gql: string): Promise<T> {
-  const res = await fetch("https://weather.apis.ie/weather/api", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query: gql }),
-  });
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
-  const json = await res.json();
-  if (json.errors) throw new Error(json.errors[0].message);
-  return json.data as T;
-}
+```
+main.py
+  └── weather_tools.py       # registers MCP tools
+        └── forecast_service.py   # business logic, caching, text formatting
+              └── met_eireann.py  # HTTP + XML → ET.Element
 ```
 
-## MCP Tools to Implement
+### HTTP Client (`src/clients/met_eireann.py`)
 
-### Phase 1 (MVP)
+`MetEireannClient.get_point_forecast(lat, lon)` — fetches XML, returns `ET.Element`.
+Handles retries (×3, exponential backoff), rate limiting (≥1s between requests),
+and raises `ValueError` / `ConnectionError` on failure.
 
-| Tool | Description | Key API fields |
-|------|-------------|----------------|
-| `get_forecast` | Point forecast by lat/long (up to 240h) | `forecast(lat, long)` |
-| `get_county_forecast` | 4-day forecast for one or more counties | `countyForecast(counties)` |
-| `get_warnings` | Active weather warnings with colour codes | `warning` |
-| `get_national_forecast` | Today's national forecast + outlook summary | `nationalForecast` |
-| `get_regional_forecast` | Forecast for Connacht/Leinster/Munster/Ulster/Dublin | `regionalForecast(region)` |
+### Forecast Service (`src/services/forecast_service.py`)
 
-### Phase 2
+`ForecastService` wraps the client with:
+- `_parse_xml(root)` — parses `<product class="pointData">` into flat dicts
+- `_format_forecasts(forecasts)` — merges instant + period entries into readable text
+- TTLCache keyed on `(round(lat,4), round(lon,4))`
+- `IRISH_LOCATIONS` dict mapping city/county names → `(lat, lon)`
+
+### MCP Tools (`src/tools/weather_tools.py`)
 
 | Tool | Description |
 |------|-------------|
-| `get_todays_weather` | Hourly observations for a named station today |
-| `get_coastal_forecast` | Coastal and sea crossing forecasts |
-| `get_farming_forecast` | Farming commentary (rain, drying conditions) |
-| `get_station_details` | List Met Éireann stations with coordinates |
+| `get_weather` | 24-hour forecast for any lat/lon |
+| `get_dublin_weather` | Shortcut for Dublin (53.3498, -6.2603) |
+| `get_forecast_by_city` | Forecast for a named Irish city or county |
+| `get_weather_alerts` | Placeholder — active weather warnings |
+| `api_status` | Health check against the upstream API |
 
-## Available Counties (for countyForecast)
+## Available Cities / Counties
 
-```
-CARLOW, CAVAN, CLARE, CORK, DONEGAL, DUBLIN, GALWAY, KERRY, KILDARE,
-KILKENNY, LAOIS, LEITRIM, LIMERICK, LONGFORD, LOUTH, MAYO, MEATH,
-MONAGHAN, OFFALY, ROSCOMMON, SLIGO, TIPPERARY, WATERFORD, WESTMEATH,
-WEXFORD, WICKLOW
-```
-
-Note: Not all counties are guaranteed to appear in webThreeDayForecast —
-use `countyForecast` which is more complete.
-
-## Available Regions (for regionalForecast)
+All 26 counties plus major cities are in `IRISH_LOCATIONS`:
 
 ```
-CONNAUGHT | LEINSTER | MUNSTER | ULSTER | DUBLIN
+dublin, cork, galway, limerick, waterford, kilkenny, sligo, wexford,
+drogheda, dundalk, tralee, ennis, athlone, letterkenny, mullingar,
+belmullet, malin head, shannon, rosslare, valentia,
+carlow, cavan, donegal, kildare, laois, leitrim, longford,
+louth, mayo, meath, monaghan, offaly, roscommon, tipperary,
+westmeath, wicklow, clare, kerry
 ```
-
-## Available Stations (sample, for todaysWeather)
-
-```
-DUBLIN_AIRPORT, CORK_AIRPORT, SHANNON, GALWAY, VALENTIA_OBSERVATORY,
-BELMULLET, MALIN_HEAD, ROCHES_POINT, SHERKIN_ISLAND, MULLINGAR, ATHENRY
-```
-
-Use `stationNames` query to get full list at runtime.
 
 ## Error Handling Rules
 
 - Never crash the MCP server on a bad API response
 - Return a human-readable error string as the tool result
-- The `weather.apis.ie` wrapper can be intermittent — wrap all calls in try/catch
+- Wrap all client calls in try/catch inside `ForecastService`
 - If data fields are null/undefined, return graceful "data unavailable" messages
 
 ## Code Style
 
-- TypeScript strict mode
-- Each tool in its own file under `src/tools/`
-- All GraphQL calls go through `src/api/graphql.ts` only
-- Tool input validation before API calls (e.g. valid county name check)
-- Return plain readable text from tools, not raw JSON blobs
+- Python 3.11+, type annotations throughout
+- Each layer in its own module: `clients/`, `services/`, `tools/`
+- No inline HTTP calls outside `src/clients/met_eireann.py`
+- Tool input validation before service calls (e.g. valid city name check)
+- Return plain readable text from tools, not raw dicts or XML
 
 ## MCP Server Config (claude_desktop_config.json)
 
@@ -149,8 +124,8 @@ Use `stationNames` query to get full list at runtime.
 {
   "mcpServers": {
     "met-eireann": {
-      "command": "node",
-      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/dist/src/index.js"]
+      "command": "python",
+      "args": ["/absolute/path/to/Met-Eireann-MCP-Server/main.py"]
     }
   }
 }
@@ -159,19 +134,18 @@ Use `stationNames` query to get full list at runtime.
 ## Development Commands
 
 ```bash
-npm install       # Install deps
-npm run dev       # tsx watch mode
-npm run build     # Compile to dist/
-npm run start     # Run compiled server
+pip install -e ".[dev]"   # Install with dev extras
+pytest                    # Run tests (42 tests)
+python main.py            # Run MCP server directly
 ```
 
 ## Definition of Done (MVP)
 
-- [ ] `get_forecast` returns wind/rain/temp for a lat/long
-- [ ] `get_county_forecast` works for at least Dublin and Cork
-- [ ] `get_warnings` returns active warnings with colour level
-- [ ] `get_national_forecast` returns today's text summary
-- [ ] `get_regional_forecast` works for all 5 regions
-- [ ] All tools tested end-to-end in Claude Desktop
+- [x] `get_weather` returns wind/rain/temp for a lat/lon
+- [x] `get_forecast_by_city` works for all 26 counties + major cities
+- [x] `get_dublin_weather` shortcut works
+- [x] `api_status` reports upstream health
+- [x] All tools tested (42/42 passing)
+- [ ] `get_weather_alerts` returns active Met Éireann warnings
 - [ ] README with install instructions and example prompts
 - [ ] Repo public on GitHub with MIT licence

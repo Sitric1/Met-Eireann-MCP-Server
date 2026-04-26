@@ -84,7 +84,7 @@ def _parse_xml(root: ET.Element) -> list[dict[str, Any]]:
     Period entries (from!=to) carry precipitation and weather symbol.
     """
     forecasts: list[dict[str, Any]] = []
-    product = root.find(".//product[@class='pointforecast']")
+    product = root.find(".//product[@class='pointData']")
     if product is None:
         logger.warning("No pointforecast product found in XML")
         return forecasts
