@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "met-eireann-mcp-server"
-version = "0.2.0"
+version = "0.3.0"
 description = "MCP server exposing Irish weather forecasts via the Met Éireann Open Access API"
 readme = "README.md"
 license = { file = "LICENCE" }

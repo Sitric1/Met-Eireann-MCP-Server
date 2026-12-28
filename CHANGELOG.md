@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-28
 
 ### Added
 - Real weather warnings via the official Met Éireann RSS feed (`get_weather_alerts`)
