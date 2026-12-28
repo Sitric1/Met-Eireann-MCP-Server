@@ -1,7 +1,11 @@
 """Business logic: XML parsing, caching, and LLM-friendly formatting."""
 
 import logging
-from datetime import datetime, timezone
+import os
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import datetime
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -56,13 +60,48 @@ IRISH_LOCATIONS: dict[str, tuple[float, float]] = {
     "kerry": (52.1545, -9.5669),
 }
 
-# Cache up to 256 location results for 10 minutes each.
-_cache: TTLCache = TTLCache(maxsize=256, ttl=600)
+# Default cache settings. TTL is longer in hosted (streamable-http) mode
+# because Met Éireann updates forecasts roughly hourly.
+_DEFAULT_CACHE_TTL_STDIO = 600
+_DEFAULT_CACHE_TTL_HOSTED = 1800
+_DEFAULT_CACHE_MAXSIZE = 256
+
+# Ireland bounding box (including nearby waters covered by the API).
+_IRELAND_BBOX = (51.4, 55.5, -10.6, -5.9)  # min_lat, max_lat, min_lon, max_lon
+
+_WARNINGS_URL = "https://www.met.ie/warnings"
+_WARNINGS_LINE = f"Active Met Éireann warnings: see {_WARNINGS_URL}\n"
+
+_DEFAULT_RATE_LIMIT = 30  # calls per window per client
+_DEFAULT_RATE_WINDOW = 60  # seconds
+
+
+class RateLimiter:
+    """Sliding-window per-client rate limiter. Thread-safe."""
+
+    def __init__(self, max_calls: int, window_seconds: int) -> None:
+        self._max_calls = max_calls
+        self._window = window_seconds
+        self._calls: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, client_key: str) -> bool:
+        """Return True if the call is allowed, False if rate-limited."""
+        now = time.monotonic()
+        with self._lock:
+            window = self._calls[client_key]
+            while window and now - window[0] > self._window:
+                window.popleft()
+            if len(window) >= self._max_calls:
+                return False
+            window.append(now)
+            return True
 
 
 # ---------------------------------------------------------------------------
 # XML parsing
 # ---------------------------------------------------------------------------
+
 
 def _float_attr(el: ET.Element | None, attr: str, default: float | None = None) -> float | None:
     if el is None:
@@ -160,10 +199,11 @@ def _fmt_time(iso: str) -> str:
         return iso
 
 
-def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int = 24) -> str:
+def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int | None = None) -> str:
     """Produce LLM-friendly text from parsed forecast dicts.
 
     Merges point-in-time entries with the next period's precipitation.
+    When max_entries is None, all entries are included.
     """
     # Split into point-in-time and period entries.
     instant = [f for f in forecasts if not f["is_period"]]
@@ -172,8 +212,10 @@ def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int = 24) ->
     if not instant:
         return "No forecast data available."
 
+    entries = instant if max_entries is None else instant[:max_entries]
+
     lines: list[str] = []
-    for entry in instant[:max_entries]:
+    for entry in entries:
         time_str = _fmt_time(entry["from"])
         parts: list[str] = [time_str]
 
@@ -220,23 +262,63 @@ def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int = 24) ->
 # Service
 # ---------------------------------------------------------------------------
 
-class ForecastService:
-    """High-level forecast operations with caching."""
 
-    def __init__(self, client: MetEireannClient | None = None) -> None:
+class ForecastService:
+    """High-level forecast operations with per-instance caching."""
+
+    def __init__(
+        self,
+        client: MetEireannClient | None = None,
+        cache_ttl: int | None = None,
+        cache_maxsize: int | None = None,
+    ) -> None:
         self._client = client or MetEireannClient()
 
+        if cache_ttl is None:
+            env_ttl = os.environ.get("CACHE_TTL_SECONDS")
+            if env_ttl:
+                cache_ttl = int(env_ttl)
+            else:
+                transport = os.environ.get("MCP_TRANSPORT", "stdio")
+                cache_ttl = (
+                    _DEFAULT_CACHE_TTL_HOSTED
+                    if transport == "streamable-http"
+                    else _DEFAULT_CACHE_TTL_STDIO
+                )
+        if cache_maxsize is None:
+            env_max = os.environ.get("CACHE_MAX_ENTRIES")
+            cache_maxsize = int(env_max) if env_max else _DEFAULT_CACHE_MAXSIZE
+
+        self._cache: TTLCache = TTLCache(maxsize=cache_maxsize, ttl=cache_ttl)
+
+        rate_limit = int(os.environ.get("RATE_LIMIT_PER_CLIENT", str(_DEFAULT_RATE_LIMIT)))
+        rate_window = int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", str(_DEFAULT_RATE_WINDOW)))
+        self._rate_limiter = RateLimiter(max_calls=rate_limit, window_seconds=rate_window)
+
+    def check_rate_limit(self, client_key: str = "default") -> str | None:
+        """Return an error string if rate-limited, else None."""
+        if not self._rate_limiter.allow(client_key):
+            return "Rate limit exceeded. Please wait a moment before making more requests."
+        return None
+
     def get_point_forecast(self, lat: float, lon: float) -> str:
-        """Return LLM-friendly 24-hour forecast for (lat, lon)."""
+        """Return LLM-friendly forecast for (lat, lon)."""
+        min_lat, max_lat, min_lon, max_lon = _IRELAND_BBOX
+        if not (min_lat <= lat <= max_lat and min_lon <= lon <= max_lon):
+            return (
+                f"Coordinates ({lat}, {lon}) are outside Ireland and nearby waters. "
+                f"This server covers lat {min_lat}–{max_lat}, lon {min_lon}–{max_lon} only."
+            )
+
         cache_key = (round(lat, 4), round(lon, 4))
-        if cache_key in _cache:
+        if cache_key in self._cache:
             logger.debug("Cache hit for %s", cache_key)
-            return _cache[cache_key]  # type: ignore[return-value]
+            return self._cache[cache_key]  # type: ignore[no-any-return]
 
         try:
             root = self._client.get_point_forecast(lat, lon)
             forecasts = _parse_xml(root)
-            result = _format_forecasts(forecasts)
+            result = _WARNINGS_LINE + _format_forecasts(forecasts)
         except ValueError as exc:
             result = f"Invalid request: {exc}"
         except ConnectionError as exc:
@@ -245,7 +327,7 @@ class ForecastService:
             logger.exception("Unexpected forecast error for (%s, %s)", lat, lon)
             result = f"Unexpected error fetching forecast: {exc}"
 
-        _cache[cache_key] = result
+        self._cache[cache_key] = result
         return result
 
     def get_dublin_forecast(self) -> str:
@@ -258,12 +340,40 @@ class ForecastService:
         coords = IRISH_LOCATIONS.get(key)
         if coords is None:
             available = ", ".join(sorted(IRISH_LOCATIONS))
-            return (
-                f"Unknown location '{city}'. "
-                f"Available locations: {available}"
-            )
+            return f"Unknown location '{city}'. Available locations: {available}"
         lat, lon = coords
         return self.get_point_forecast(lat, lon)
 
     def health_check(self) -> dict:
         return self._client.health_check()
+
+    def get_weather_alerts(self) -> str:
+        """Fetch active Met Éireann weather warnings from the official RSS feed."""
+        try:
+            root = self._client.get_warnings_rss()
+        except Exception as exc:
+            return (
+                "Could not fetch active warnings from the Met Éireann RSS feed "
+                f"({exc}).\nCheck current warnings at: {_WARNINGS_URL}"
+            )
+
+        items = root.findall(".//item")
+        if not items:
+            return (
+                "No active weather warnings for Ireland.\n"
+                "Check https://www.met.ie/warnings for details."
+            )
+
+        lines = [f"Active Met Éireann weather warnings ({len(items)}):"]
+        for item in items:
+            title = (item.findtext("title") or "Unknown warning").strip()
+            desc = (item.findtext("description") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            entry = f"- {title}"
+            if desc:
+                entry += f": {desc}"
+            if link:
+                entry += f"\n  {link}"
+            lines.append(entry)
+        lines.append(f"\nFull details: {_WARNINGS_URL}")
+        return "\n".join(lines)

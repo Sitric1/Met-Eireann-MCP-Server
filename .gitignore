@@ -13,7 +13,6 @@ build/
 .coverage
 htmlcov/
 
-# Node (legacy — kept to avoid tracking if node_modules reappears)
 node_modules/
 
 # OS

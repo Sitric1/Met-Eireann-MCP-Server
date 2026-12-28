@@ -1,14 +1,13 @@
 """Tests for MetEireannClient — connectivity, retries, error handling."""
 
-import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 import httpx
 import pytest
 import respx
 
-from src.clients.met_eireann import MetEireannClient, _BASE_URL
+from src.clients.met_eireann import _BASE_URL, _WARNINGS_RSS_URL, MetEireannClient
 
 _MINIMAL_XML = """<?xml version="1.0"?>
 <weatherdata>
@@ -113,3 +112,44 @@ def test_timeout_triggers_retry():
     with patch("time.sleep"):
         root = client.get_point_forecast(53.3498, -6.2603)
     assert root is not None
+
+
+# ---------------------------------------------------------------------------
+# Warnings RSS
+# ---------------------------------------------------------------------------
+
+_RSS_XML = """<?xml version="1.0"?>
+<rss version="2.0"><channel><title>Warnings</title>
+<item><title>Yellow Warning: Wind</title></item>
+</channel></rss>"""
+
+
+@respx.mock
+def test_get_warnings_rss_success():
+    respx.get(_WARNINGS_RSS_URL).mock(return_value=httpx.Response(200, text=_RSS_XML))
+    client = MetEireannClient()
+    root = client.get_warnings_rss()
+    assert isinstance(root, ET.Element)
+    items = root.findall(".//item")
+    assert len(items) == 1
+
+
+@respx.mock
+def test_get_warnings_rss_retries_on_500():
+    responses = [
+        httpx.Response(500),
+        httpx.Response(200, text=_RSS_XML),
+    ]
+    respx.get(_WARNINGS_RSS_URL).mock(side_effect=responses)
+    client = MetEireannClient(max_retries=2)
+    with patch("time.sleep"):
+        root = client.get_warnings_rss()
+    assert root is not None
+
+
+@respx.mock
+def test_get_warnings_rss_raises_after_retries():
+    respx.get(_WARNINGS_RSS_URL).mock(return_value=httpx.Response(503))
+    client = MetEireannClient(max_retries=2)
+    with patch("time.sleep"), pytest.raises(ConnectionError):
+        client.get_warnings_rss()

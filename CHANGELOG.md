@@ -2,6 +2,34 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Real weather warnings via the official Met Éireann RSS feed (`get_weather_alerts`)
+- Per-client sliding-window rate limiting (`RATE_LIMIT_PER_CLIENT`, default 30/min)
+- Ireland bounding-box validation on `get_weather` (lat 51.4–55.5, lon −10.6–−5.9)
+- Licence-mandated warnings line prepended to every forecast response
+- Transport selection: stdio default, `--transport streamable-http` or `MCP_TRANSPORT` env var
+- Per-instance cache in `ForecastService`, configurable via `CACHE_TTL_SECONDS` / `CACHE_MAX_ENTRIES`
+- Full forecast range returned (no 24-entry truncation)
+- `GLOSSARY.md` and three ADRs under `docs/adr/`
+- Integration smoke tests (`pytest -m integration`)
+- Ruff (lint + format), mypy, pre-commit hooks
+- GitHub Actions CI and OIDC PyPI publish workflow
+- Dockerfile for hosted deployments
+
+### Changed
+- Console script entry point: `met-eireann-mcp` now calls `main:main`
+- `main.py` included in the wheel (`py-modules`)
+- Tool descriptions no longer say "24-hour"
+- Cache TTL defaults to 1800s in hosted (streamable-http) mode, 600s otherwise
+
+### Fixed
+- Test fixture XML: `product class="pointData"` (was `pointforecast`)
+
+### Removed
+- Legacy TypeScript artifacts (`dist/`, `node_modules/`)
+
 ## [0.2.0] - 2026-04-26
 
 Full rewrite from TypeScript/GraphQL to Python + official Met Éireann Open Access API.

@@ -37,11 +37,14 @@ The API returns XML in the [Met.no locationforecast 1.9](https://api.met.no/weat
 
 | Tool | Description |
 |------|-------------|
-| `get_weather(lat, lon)` | 24-hour forecast for any coordinate |
+| `get_weather(lat, lon)` | Forecast for any coordinate in Ireland (bounding-box validated) |
 | `get_dublin_weather()` | Forecast for Dublin (53.3498, −6.2603) |
 | `get_forecast_by_city(city)` | Forecast for a named Irish city or county |
-| `get_weather_alerts()` | Guidance on where to find active warnings |
+| `get_weather_alerts()` | Active Met Éireann weather warnings from the official RSS feed |
 | `api_status()` | Check API connectivity |
+
+Every forecast response includes a licence-mandated warnings line pointing to
+https://www.met.ie/warnings.
 
 ### Supported locations for `get_forecast_by_city`
 
@@ -56,7 +59,13 @@ All 26 counties plus major towns: Dublin, Cork, Galway, Limerick, Waterford, Kil
 - Python 3.11+
 - pip
 
-### Install
+### Install from PyPI
+
+```bash
+pip install met-eireann-mcp-server
+```
+
+### Install from source
 
 ```bash
 git clone https://github.com/Sitric1/Met-Eireann-MCP-Server.git
@@ -67,12 +76,30 @@ pip install -e ".[dev]"
 ### Run
 
 ```bash
-python main.py
+# stdio (default — for Claude Desktop and local MCP clients)
+met-eireann-mcp
+
+# streamable-http (for hosted/remote deployments)
+met-eireann-mcp --transport streamable-http
+# or: MCP_TRANSPORT=streamable-http met-eireann-mcp
 ```
 
 ### Claude Desktop config
 
 Add to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "met-eireann": {
+      "command": "met-eireann-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+Or with a local clone:
 
 ```json
 {
@@ -85,6 +112,26 @@ Add to `claude_desktop_config.json`:
 }
 ```
 
+### Docker
+
+```bash
+docker build -t met-eireann-mcp .
+docker run -p 8000:8000 met-eireann-mcp
+```
+
+---
+
+## Configuration
+
+| Env var | Default | Description |
+|---------|---------|-------------|
+| `MCP_TRANSPORT` | `stdio` | Transport: `stdio` or `streamable-http` |
+| `PORT` | `8000` | Port for streamable-http |
+| `CACHE_TTL_SECONDS` | `600` (stdio) / `1800` (http) | Forecast cache TTL |
+| `CACHE_MAX_ENTRIES` | `256` | Max cached locations |
+| `RATE_LIMIT_PER_CLIENT` | `30` | Max tool calls per client per window |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window in seconds |
+
 ---
 
 ## Development
@@ -92,8 +139,24 @@ Add to `claude_desktop_config.json`:
 ### Run tests
 
 ```bash
-pytest
-pytest --cov=src
+pytest                          # unit tests only
+pytest -m integration          # live API smoke tests
+pytest --cov=src                # with coverage
+```
+
+### Lint and type check
+
+```bash
+ruff check src/ tests/ main.py
+ruff format --check src/ tests/ main.py
+mypy src/ main.py
+```
+
+### Pre-commit hooks
+
+```bash
+pip install pre-commit
+pre-commit install
 ```
 
 ### Project structure
@@ -102,25 +165,32 @@ pytest --cov=src
 Met-Eireann-MCP-Server/
 ├── main.py                          # MCP server entry point
 ├── pyproject.toml
+├── GLOSSARY.md                      # domain language
+├── Dockerfile
 ├── src/
 │   ├── clients/
-│   │   └── met_eireann.py           # HTTP client (retries, rate limiting, XML fetch)
+│   │   └── met_eireann.py           # HTTP client (forecast + warnings RSS)
 │   ├── services/
-│   │   └── forecast_service.py      # XML parsing, caching, formatting
+│   │   └── forecast_service.py      # XML parsing, caching, rate limiting, formatting
 │   └── tools/
 │       └── weather_tools.py         # MCP tool registrations
-└── tests/
-    ├── test_client.py
-    ├── test_service.py
-    └── test_tools.py
+├── tests/
+│   ├── test_client.py
+│   ├── test_service.py
+│   ├── test_tools.py
+│   ├── test_main.py
+│   └── test_integration.py
+└── docs/
+    └── adr/                         # architecture decision records
 ```
 
 ### Reliability features
 
 - **Timeout:** 20s per request
 - **Retries:** up to 3 attempts with exponential backoff (1s, 2s)
-- **Rate limiting:** minimum 1s between outgoing requests
-- **Caching:** 10-minute TTL per coordinate (up to 256 entries)
+- **Rate limiting:** minimum 1s between outgoing requests; per-client tool-call limit
+- **Caching:** TTL cache per coordinate (up to 256 entries, configurable TTL)
+- **Bounding box:** coordinates restricted to Ireland and nearby waters
 - **User-Agent:** identifies requests to Met Éireann
 - **Graceful errors:** all tool failures return a readable string, never raise
 
@@ -128,8 +198,8 @@ Met-Eireann-MCP-Server/
 
 ## Limitations
 
-- The point forecast API covers Ireland and nearby waters only.
-- Weather alerts are not included in the point forecast API — see `get_weather_alerts()` for the official warnings page.
+- The point forecast API covers Ireland and nearby waters only (lat 51.4–55.5, lon −10.6–−5.9).
+- Weather alerts come from the Met Éireann RSS feed, which links to CAP files for full details.
 - Forecast resolution is hourly for the first 48 hours, then 6-hourly.
 
 ---

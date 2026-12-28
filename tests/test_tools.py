@@ -1,13 +1,14 @@
 """Tests for MCP tool wrappers — input validation and response shape."""
 
 from unittest.mock import MagicMock, patch
-from xml.etree import ElementTree as ET
 
 import pytest
 
 from src.tools.weather_tools import register_tools
 
-_SAMPLE_FORECAST = "Sat 26 Apr 12:00 UTC | Temp: 14.2°C | Humidity: 75% | Wind: 22 km/h SW (Moderate breeze)"
+_SAMPLE_FORECAST = (
+    "Sat 26 Apr 12:00 UTC | Temp: 14.2°C | Humidity: 75% | Wind: 22 km/h SW (Moderate breeze)"
+)
 
 
 def _mock_service():
@@ -15,7 +16,16 @@ def _mock_service():
     svc.get_point_forecast.return_value = _SAMPLE_FORECAST
     svc.get_dublin_forecast.return_value = _SAMPLE_FORECAST
     svc.get_city_forecast.return_value = _SAMPLE_FORECAST
-    svc.health_check.return_value = {"status": "ok", "endpoint": "http://openaccess.pf.api.met.ie/metno-wdb2ts/locationforecast"}
+    svc.get_weather_alerts.return_value = (
+        "Active Met Éireann weather warnings (1):\n"
+        "- Yellow Warning: Wind - Dublin: Strong winds expected.\n"
+        "Full details: https://www.met.ie/warnings"
+    )
+    svc.check_rate_limit.return_value = None
+    svc.health_check.return_value = {
+        "status": "ok",
+        "endpoint": "http://openaccess.pf.api.met.ie/metno-wdb2ts/locationforecast",
+    }
     return svc
 
 
@@ -26,9 +36,11 @@ class _Harness:
         self._patcher = patch("src.tools.weather_tools._service", svc)
         self._patcher.start()
         self.tools: dict = {}
-        fake_mcp = type("FakeMCP", (), {
-            "tool": lambda self_: (lambda fn: self.tools.update({fn.__name__: fn}) or fn)
-        })()
+        fake_mcp = type(
+            "FakeMCP",
+            (),
+            {"tool": lambda self_: lambda fn: self.tools.update({fn.__name__: fn}) or fn},
+        )()
         register_tools(fake_mcp)
 
     def stop(self):
@@ -45,6 +57,7 @@ def _collect_tools(svc) -> "_Harness":
 # ---------------------------------------------------------------------------
 # get_weather
 # ---------------------------------------------------------------------------
+
 
 def test_get_weather_calls_service_with_coords():
     svc = _mock_service()
@@ -69,6 +82,7 @@ def test_get_weather_returns_string():
 # get_dublin_weather
 # ---------------------------------------------------------------------------
 
+
 def test_get_dublin_weather_delegates():
     svc = _mock_service()
     h = _collect_tools(svc)
@@ -83,6 +97,7 @@ def test_get_dublin_weather_delegates():
 # ---------------------------------------------------------------------------
 # get_forecast_by_city
 # ---------------------------------------------------------------------------
+
 
 def test_get_forecast_by_city_delegates():
     svc = _mock_service()
@@ -110,23 +125,29 @@ def test_get_forecast_by_city_unknown_returns_error_string():
 # get_weather_alerts
 # ---------------------------------------------------------------------------
 
-def test_get_weather_alerts_mentions_warnings_url():
-    h = _collect_tools(_mock_service())
+
+def test_get_weather_alerts_delegates_to_service():
+    svc = _mock_service()
+    h = _collect_tools(svc)
     try:
         result = h["get_weather_alerts"]()
-        assert "met.ie" in result
-        assert "warning" in result.lower()
+        svc.get_weather_alerts.assert_called_once()
+        assert "Yellow" in result
+        assert "met.ie/warnings" in result
     finally:
         h.stop()
 
 
-def test_get_weather_alerts_explains_colour_codes():
-    h = _collect_tools(_mock_service())
+def test_get_weather_alerts_returns_string_on_error():
+    svc = _mock_service()
+    svc.get_weather_alerts.return_value = (
+        "Could not fetch warnings. Check https://www.met.ie/warnings"
+    )
+    h = _collect_tools(svc)
     try:
         result = h["get_weather_alerts"]()
-        assert "Yellow" in result
-        assert "Orange" in result
-        assert "Red" in result
+        assert isinstance(result, str)
+        assert "met.ie" in result
     finally:
         h.stop()
 
@@ -134,6 +155,7 @@ def test_get_weather_alerts_explains_colour_codes():
 # ---------------------------------------------------------------------------
 # api_status
 # ---------------------------------------------------------------------------
+
 
 def test_api_status_ok():
     h = _collect_tools(_mock_service())
@@ -165,13 +187,17 @@ def test_api_status_error():
 # Regression: tools always return str, never raise
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("tool_name,kwargs", [
-    ("get_weather", {"lat": 53.35, "lon": -6.26}),
-    ("get_dublin_weather", {}),
-    ("get_forecast_by_city", {"city": "Cork"}),
-    ("get_weather_alerts", {}),
-    ("api_status", {}),
-])
+
+@pytest.mark.parametrize(
+    "tool_name,kwargs",
+    [
+        ("get_weather", {"lat": 53.35, "lon": -6.26}),
+        ("get_dublin_weather", {}),
+        ("get_forecast_by_city", {"city": "Cork"}),
+        ("get_weather_alerts", {}),
+        ("api_status", {}),
+    ],
+)
 def test_tools_always_return_string(tool_name, kwargs):
     h = _collect_tools(_mock_service())
     try:

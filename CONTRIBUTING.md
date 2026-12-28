@@ -14,7 +14,14 @@ pip install -e ".[dev]"
 3. Run tests before opening a PR:
 
 ```bash
-pytest
+pytest -m "not integration"
+```
+
+4. Install pre-commit hooks (ruff, mypy, pytest run automatically on commit):
+
+```bash
+pip install pre-commit
+pre-commit install
 ```
 
 ## Development guidelines
