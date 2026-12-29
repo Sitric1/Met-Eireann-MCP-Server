@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Keep dependency installs on MCP SDK 1.x, which provides the FastMCP API used
+  by this server; SDK 2.x requires a separate migration.
 - Apply one per-session quota across every MCP Tool, including `api_status`, on
   stdio and streamable-http; distinct request IDs no longer bypass limits.
 - Share an anonymous quota when session identity is unavailable, release calls at
