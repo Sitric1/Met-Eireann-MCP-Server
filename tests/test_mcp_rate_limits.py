@@ -5,19 +5,24 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
+from typing import cast
 
 import anyio
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import CallToolResult, TextContent
+
+Server = tuple[Callable[[], AbstractAsyncContextManager[ClientSession]], Path, Path]
 
 
 @pytest.fixture(params=["stdio", "streamable-http"])
-def server(request, tmp_path):
+def server(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Server]:
     clock = tmp_path / "clock"
     clock.write_text("100")
     upstream = tmp_path / "requests"
@@ -59,7 +64,7 @@ def server(request, tmp_path):
                 time.sleep(0.02)
 
     @asynccontextmanager
-    async def connect():
+    async def connect() -> AsyncIterator[ClientSession]:
         if request.param == "stdio":
             transport = stdio_client(
                 StdioServerParameters(
@@ -88,15 +93,15 @@ def server(request, tmp_path):
             process.wait(timeout=10)
 
 
-def text(result):
+def text(result: CallToolResult) -> str:
     assert not result.isError
     return "\n".join(block.text for block in result.content if block.type == "text")
 
 
-def test_successive_request_ids_share_session_quota(server):
+def test_successive_request_ids_share_session_quota(server: Server) -> None:
     connect, _, _ = server
 
-    async def scenario():
+    async def scenario() -> None:
         async with connect() as client:
             first = await client.call_tool("get_forecast_by_city", {"city": "Atlantis"})
             second = await client.call_tool("get_forecast_by_city", {"city": "Atlantis"})
@@ -107,7 +112,7 @@ def test_successive_request_ids_share_session_quota(server):
     anyio.run(scenario)
 
 
-TOOLS = [
+TOOLS: list[tuple[str, dict[str, str | float]]] = [
     ("get_weather", {"lat": 53.35, "lon": -6.26}),
     ("get_dublin_weather", {}),
     ("get_forecast_by_city", {"city": "Cork"}),
@@ -117,10 +122,12 @@ TOOLS = [
 
 
 @pytest.mark.parametrize("first_tool,arguments", TOOLS)
-def test_every_tool_consumes_shared_quota_before_upstream(server, first_tool, arguments):
+def test_every_tool_consumes_shared_quota_before_upstream(
+    server: Server, first_tool: str, arguments: dict[str, str | float]
+) -> None:
     connect, _, upstream = server
 
-    async def scenario():
+    async def scenario() -> None:
         async with connect() as client:
             first = text(await client.call_tool(first_tool, arguments))
             assert "Rate limit" not in first
@@ -133,10 +140,10 @@ def test_every_tool_consumes_shared_quota_before_upstream(server, first_tool, ar
     anyio.run(scenario)
 
 
-def test_quota_recovers_at_window_boundary(server):
+def test_quota_recovers_at_window_boundary(server: Server) -> None:
     connect, clock, _ = server
 
-    async def scenario():
+    async def scenario() -> None:
         async with connect() as client:
             assert "Unknown" in text(
                 await client.call_tool(
@@ -152,10 +159,10 @@ def test_quota_recovers_at_window_boundary(server):
     anyio.run(scenario)
 
 
-def test_independent_clients_have_independent_allowances(server):
+def test_independent_clients_have_independent_allowances(server: Server) -> None:
     connect, _, _ = server
 
-    async def scenario():
+    async def scenario() -> None:
         async with connect() as first, connect() as second:
             args = {"city": "Atlantis"}
             assert "Unknown" in text(await first.call_tool("get_forecast_by_city", args))
@@ -166,7 +173,7 @@ def test_independent_clients_have_independent_allowances(server):
     anyio.run(scenario)
 
 
-def test_calls_without_session_share_anonymous_quota(monkeypatch):
+def test_calls_without_session_share_anonymous_quota(monkeypatch: pytest.MonkeyPatch) -> None:
     from mcp.server.fastmcp import FastMCP
 
     from src.services.forecast_service import ForecastService
@@ -177,17 +184,19 @@ def test_calls_without_session_share_anonymous_quota(monkeypatch):
     mcp = FastMCP("anonymous-test")
     weather_tools.register_tools(mcp)
 
-    async def scenario():
+    async def scenario() -> None:
         # FastMCP's public call interface has no transport session in this context.
         first, _ = await mcp.call_tool("get_forecast_by_city", {"city": "Atlantis"})
         second, _ = await mcp.call_tool("api_status", {})
-        assert "Unknown" in first[0].text
-        assert "Rate limit exceeded" in second[0].text
+        assert "Unknown" in cast(list[TextContent], first)[0].text
+        assert "Rate limit exceeded" in cast(list[TextContent], second)[0].text
 
     anyio.run(scenario)
 
 
-def test_expired_client_records_are_reclaimed_on_later_mcp_calls(monkeypatch):
+def test_expired_client_records_are_reclaimed_on_later_mcp_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from types import SimpleNamespace
 
     from mcp.server.fastmcp import FastMCP
@@ -205,7 +214,7 @@ def test_expired_client_records_are_reclaimed_on_later_mcp_calls(monkeypatch):
     mcp = FastMCP("cleanup-test")
     weather_tools.register_tools(mcp)
 
-    async def scenario():
+    async def scenario() -> None:
         for _ in range(10):
             async with create_connected_server_and_client_session(mcp) as client:
                 assert "Unknown" in text(
