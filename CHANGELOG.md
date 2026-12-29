@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Resolve and validate startup settings before creating the forecast service.
+- Apply the hosted cache TTL when streamable-http is selected through the CLI.
+- Close the upstream HTTP client on server exit and avoid creating it during import.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

@@ -2,31 +2,14 @@
 
 import argparse
 import logging
-import os
 
 from mcp.server.fastmcp import FastMCP
 
+from src.clients.met_eireann import MetEireannClient
+from src.config import ServerConfig
+from src.config import resolve_transport as resolve_transport
+from src.services.forecast_service import ForecastService
 from src.tools.weather_tools import register_tools
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
-)
-
-mcp = FastMCP("met-eireann")
-register_tools(mcp)
-
-
-def resolve_transport(cli_arg: str | None = None, env_var: str | None = None) -> str:
-    """Resolve the transport protocol.
-
-    Priority: CLI argument > MCP_TRANSPORT env var > default (stdio).
-    """
-    if cli_arg:
-        return cli_arg
-    if env_var:
-        return env_var
-    return os.environ.get("MCP_TRANSPORT") or "stdio"
 
 
 def main() -> None:
@@ -38,14 +21,29 @@ def main() -> None:
         help="Transport protocol (default: stdio, or MCP_TRANSPORT env var)",
     )
     args = parser.parse_args()
+    try:
+        config = ServerConfig.from_environment(args.transport)
+    except ValueError as exc:
+        parser.error(str(exc))
 
-    transport = resolve_transport(args.transport)
-    if transport == "streamable-http":
-        mcp.settings.host = "0.0.0.0"
-        mcp.settings.port = int(os.environ.get("PORT", "8000"))
-        mcp.run(transport="streamable-http")
-    else:
-        mcp.run(transport="stdio")
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+    )
+    with MetEireannClient() as client:
+        service = ForecastService(
+            client=client,
+            cache_ttl=config.cache_ttl,
+            cache_maxsize=config.cache_maxsize,
+            rate_limit=config.rate_limit,
+            rate_window=config.rate_window,
+        )
+        mcp = FastMCP("met-eireann")
+        register_tools(mcp, service)
+        if config.transport == "streamable-http":
+            mcp.settings.host = "0.0.0.0"
+            mcp.settings.port = config.port
+        mcp.run(transport=config.transport)
 
 
 if __name__ == "__main__":

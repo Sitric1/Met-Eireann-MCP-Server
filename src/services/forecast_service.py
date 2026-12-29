@@ -271,9 +271,9 @@ class ForecastService:
         client: MetEireannClient | None = None,
         cache_ttl: int | None = None,
         cache_maxsize: int | None = None,
+        rate_limit: int | None = None,
+        rate_window: int | None = None,
     ) -> None:
-        self._client = client or MetEireannClient()
-
         if cache_ttl is None:
             env_ttl = os.environ.get("CACHE_TTL_SECONDS")
             if env_ttl:
@@ -291,9 +291,14 @@ class ForecastService:
 
         self._cache: TTLCache = TTLCache(maxsize=cache_maxsize, ttl=cache_ttl)
 
-        rate_limit = int(os.environ.get("RATE_LIMIT_PER_CLIENT", str(_DEFAULT_RATE_LIMIT)))
-        rate_window = int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", str(_DEFAULT_RATE_WINDOW)))
+        if rate_limit is None:
+            rate_limit = int(os.environ.get("RATE_LIMIT_PER_CLIENT", str(_DEFAULT_RATE_LIMIT)))
+        if rate_window is None:
+            rate_window = int(
+                os.environ.get("RATE_LIMIT_WINDOW_SECONDS", str(_DEFAULT_RATE_WINDOW))
+            )
         self._rate_limiter = RateLimiter(max_calls=rate_limit, window_seconds=rate_window)
+        self._client = client or MetEireannClient()
 
     def check_rate_limit(self, client_key: str = "default") -> str | None:
         """Return an error string if rate-limited, else None."""
