@@ -46,6 +46,13 @@ The API returns XML in the [Met.no locationforecast 1.9](https://api.met.no/weat
 Every forecast response includes a licence-mandated warnings line pointing to
 https://www.met.ie/warnings.
 
+Temperature and wind are readings at a single time. Each **Forecast Period**
+has its own line showing the UTC start and end, precipitation and any weather
+symbol, even without a reading at the start. `Precip: n/a` means the amount
+was not supplied. Periods are ordered by start, then end, then displayed text;
+identical rows appear once. Overlapping totals (such as one hour and six hours
+starting at noon) are alternatives, not amounts to add together.
+
 ### Supported locations for `get_forecast_by_city`
 
 All 26 counties plus major towns: Dublin, Cork, Galway, Limerick, Waterford, Kilkenny, Sligo, Wexford, Drogheda, Dundalk, Tralee, Ennis, Athlone, Letterkenny, Mullingar, Belmullet, Malin Head, Shannon, Rosslare, Valentia, and all county names.

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Show precipitation and symbols with their Forecast Period boundaries, including
+  overlapping periods and those without a matching instant reading.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added
