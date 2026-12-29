@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Apply one per-session quota across every MCP Tool, including `api_status`, on
+  stdio and streamable-http; distinct request IDs no longer bypass limits.
+- Share an anonymous quota when session identity is unavailable, release calls at
+  the configured window boundary, and reclaim inactive client records on later calls.
+- Add MCP-facing regression coverage for both Transports, upstream blocking,
+  client isolation, expiry, anonymous fallback, and inactive-record cleanup.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added
