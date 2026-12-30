@@ -7,15 +7,16 @@ from src.services.forecast_service import ForecastService
 _service = ForecastService()
 
 
-def _client_key(ctx: Context | None) -> str:
-    """Derive a per-client key from the MCP context, falling back to 'global'."""
+def _client_key(ctx: Context | None) -> object:
+    """Use the SDK session object; callers without a session share one quota."""
     if ctx is None:
         return "global"
-    session = getattr(ctx, "session_id", None)
-    if session:
-        return str(session)
-    request_id = getattr(ctx, "request_id", None)
-    return str(request_id) if request_id is not None else "global"
+    try:
+        session = ctx.session
+    except ValueError:
+        return "global"
+    # Keep the object itself: id(session) can be reused after a disconnect.
+    return session if session is not None else "global"
 
 
 def register_tools(mcp: FastMCP) -> None:
@@ -70,12 +71,15 @@ def register_tools(mcp: FastMCP) -> None:
         return _service.get_weather_alerts()
 
     @mcp.tool()
-    def api_status() -> str:
+    def api_status(ctx: Context | None = None) -> str:
         """Check connectivity to the Met Éireann Open Access Forecast API.
 
         Sends a test request to the locationforecast endpoint using Dublin
         coordinates and reports whether the API is reachable.
         """
+        limited = _service.check_rate_limit(_client_key(ctx))
+        if limited:
+            return limited
         result = _service.health_check()
         if result["status"] == "ok":
             return f"Met Éireann API is online.\nEndpoint: {result['endpoint']}"
