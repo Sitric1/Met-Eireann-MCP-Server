@@ -138,6 +138,23 @@ All numeric settings must be positive integers, and `PORT` must be between 1
 and 65535. Invalid settings stop startup with an error naming the setting.
 The upstream HTTP client is created after validation and closed on server exit.
 
+Every MCP Tool, including `api_status`, consumes the same sliding-window allowance
+before any upstream request (cached results and invalid locations also count).
+When exhausted, tools return a readable “Rate limit exceeded” message; calls become
+available again as earlier calls leave the configured window. Rejected calls do
+not extend that window.
+
+Client identity is the SDK's server session: one stdio connection, or one
+server-issued streamable-http session shared across its HTTP requests. JSON-RPC
+request IDs and client-supplied metadata are not identities. Separate sessions
+have separate allowances; reconnecting with a new session starts a new allowance.
+If no session is available (for example, a direct FastMCP call outside a transport),
+all such calls share one anonymous quota in the server process. Limits are local
+to each server process, not a distributed or authenticated user quota.
+
+Inactive client records are removed on the next tool call after their last
+accepted call leaves the window, including clients that never reconnect.
+
 ---
 
 ## Development

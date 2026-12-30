@@ -82,15 +82,23 @@ class RateLimiter:
     def __init__(self, max_calls: int, window_seconds: int) -> None:
         self._max_calls = max_calls
         self._window = window_seconds
-        self._calls: dict[str, deque[float]] = defaultdict(deque)
+        self._calls: dict[object, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
-    def allow(self, client_key: str) -> bool:
+    def allow(self, client_key: object) -> bool:
         """Return True if the call is allowed, False if rate-limited."""
-        now = time.monotonic()
         with self._lock:
+            now = time.monotonic()
+            # Sweep all inactive identities, including clients that never return.
+            expired = [
+                key
+                for key, calls in self._calls.items()
+                if not calls or now - calls[-1] >= self._window
+            ]
+            for key in expired:
+                del self._calls[key]
             window = self._calls[client_key]
-            while window and now - window[0] > self._window:
+            while window and now - window[0] >= self._window:
                 window.popleft()
             if len(window) >= self._max_calls:
                 return False
@@ -300,7 +308,7 @@ class ForecastService:
         self._rate_limiter = RateLimiter(max_calls=rate_limit, window_seconds=rate_window)
         self._client = client or MetEireannClient()
 
-    def check_rate_limit(self, client_key: str = "default") -> str | None:
+    def check_rate_limit(self, client_key: object = "default") -> str | None:
         """Return an error string if rate-limited, else None."""
         if not self._rate_limiter.allow(client_key):
             return "Rate limit exceeded. Please wait a moment before making more requests."

@@ -4,7 +4,6 @@ import asyncio
 import os
 import subprocess
 import sys
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -103,8 +102,7 @@ def test_startup_uses_resolved_settings(args, env, transport, ttl):
             "api_status",
         }
         # Invoke a registered MCP tool without contacting the upstream API.
-        with patch.object(server, "get_context", return_value=SimpleNamespace(request_id="1")):
-            result = asyncio.run(server.call_tool("get_forecast_by_city", {"city": "Atlantis"}))
+        result = asyncio.run(server.call_tool("get_forecast_by_city", {"city": "Atlantis"}))
         assert "Unknown location" in str(result)
 
     with (

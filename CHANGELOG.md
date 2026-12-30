@@ -8,6 +8,14 @@ All notable changes to this project are documented in this file.
 - Resolve and validate startup settings before creating the forecast service.
 - Apply the hosted cache TTL when streamable-http is selected through the CLI.
 - Close the upstream HTTP client on server exit and avoid creating it during import.
+- Keep dependency installs on MCP SDK 1.x, which provides the FastMCP API used
+  by this server; SDK 2.x requires a separate migration.
+- Apply one per-session quota across every MCP Tool, including `api_status`, on
+  stdio and streamable-http; distinct request IDs no longer bypass limits.
+- Share an anonymous quota when session identity is unavailable, release calls at
+  the configured window boundary, and reclaim inactive client records on later calls.
+- Add MCP-facing regression coverage for both Transports, upstream blocking,
+  client isolation, expiry, anonymous fallback, and inactive-record cleanup.
 
 ## [0.3.0] - 2026-12-28
 
