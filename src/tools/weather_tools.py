@@ -4,8 +4,6 @@ from mcp.server.fastmcp import Context, FastMCP
 
 from src.services.forecast_service import ForecastService
 
-_service = ForecastService()
-
 
 def _client_key(ctx: Context | None) -> object:
     """Use the SDK session object; callers without a session share one quota."""
@@ -19,7 +17,7 @@ def _client_key(ctx: Context | None) -> object:
     return session if session is not None else "global"
 
 
-def register_tools(mcp: FastMCP) -> None:
+def register_tools(mcp: FastMCP, service: ForecastService) -> None:
     """Attach all Met Éireann MCP tools to the given FastMCP instance."""
 
     @mcp.tool()
@@ -31,18 +29,18 @@ def register_tools(mcp: FastMCP) -> None:
         Uses the official Met Éireann Open Access Forecast API.
         Coordinates must be within Ireland and nearby waters.
         """
-        limited = _service.check_rate_limit(_client_key(ctx))
+        limited = service.check_rate_limit(_client_key(ctx))
         if limited:
             return limited
-        return _service.get_point_forecast(lat, lon)
+        return service.get_point_forecast(lat, lon)
 
     @mcp.tool()
     def get_dublin_weather(ctx: Context | None = None) -> str:
         """Get the current Met Éireann forecast for Dublin, Ireland (53.3498, -6.2603)."""
-        limited = _service.check_rate_limit(_client_key(ctx))
+        limited = service.check_rate_limit(_client_key(ctx))
         if limited:
             return limited
-        return _service.get_dublin_forecast()
+        return service.get_dublin_forecast()
 
     @mcp.tool()
     def get_forecast_by_city(city: str, ctx: Context | None = None) -> str:
@@ -53,10 +51,10 @@ def register_tools(mcp: FastMCP) -> None:
         Letterkenny, Mullingar, Belmullet, Malin Head, Shannon, Rosslare,
         Valentia, and all 26 counties.
         """
-        limited = _service.check_rate_limit(_client_key(ctx))
+        limited = service.check_rate_limit(_client_key(ctx))
         if limited:
             return limited
-        return _service.get_city_forecast(city)
+        return service.get_city_forecast(city)
 
     @mcp.tool()
     def get_weather_alerts(ctx: Context | None = None) -> str:
@@ -65,10 +63,10 @@ def register_tools(mcp: FastMCP) -> None:
         Fetches the official Met Éireann warnings RSS feed and returns a
         readable summary of each active warning with links for details.
         """
-        limited = _service.check_rate_limit(_client_key(ctx))
+        limited = service.check_rate_limit(_client_key(ctx))
         if limited:
             return limited
-        return _service.get_weather_alerts()
+        return service.get_weather_alerts()
 
     @mcp.tool()
     def api_status(ctx: Context | None = None) -> str:
@@ -77,10 +75,10 @@ def register_tools(mcp: FastMCP) -> None:
         Sends a test request to the locationforecast endpoint using Dublin
         coordinates and reports whether the API is reachable.
         """
-        limited = _service.check_rate_limit(_client_key(ctx))
+        limited = service.check_rate_limit(_client_key(ctx))
         if limited:
             return limited
-        result = _service.health_check()
+        result = service.health_check()
         if result["status"] == "ok":
             return f"Met Éireann API is online.\nEndpoint: {result['endpoint']}"
         return (

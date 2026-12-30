@@ -132,6 +132,12 @@ docker run -p 8000:8000 met-eireann-mcp
 | `RATE_LIMIT_PER_CLIENT` | `30` | Max tool calls per client per window |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window in seconds |
 
+CLI `--transport` takes precedence over `MCP_TRANSPORT`. The default cache TTL
+is selected from the resolved transport; `CACHE_TTL_SECONDS` overrides it.
+All numeric settings must be positive integers, and `PORT` must be between 1
+and 65535. Invalid settings stop startup with an error naming the setting.
+The upstream HTTP client is created after validation and closed on server exit.
+
 Every MCP Tool, including `api_status`, consumes the same sliding-window allowance
 before any upstream request (cached results and invalid locations also count).
 When exhausted, tools return a readable “Rate limit exceeded” message; calls become

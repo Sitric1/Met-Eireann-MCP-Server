@@ -180,9 +180,8 @@ def test_calls_without_session_share_anonymous_quota(monkeypatch: pytest.MonkeyP
     from src.tools import weather_tools
 
     monkeypatch.setenv("RATE_LIMIT_PER_CLIENT", "1")
-    monkeypatch.setattr(weather_tools, "_service", ForecastService())
     mcp = FastMCP("anonymous-test")
-    weather_tools.register_tools(mcp)
+    weather_tools.register_tools(mcp, ForecastService())
 
     async def scenario() -> None:
         # FastMCP's public call interface has no transport session in this context.
@@ -210,9 +209,8 @@ def test_expired_client_records_are_reclaimed_on_later_mcp_calls(
     monkeypatch.setenv("RATE_LIMIT_WINDOW_SECONDS", "60")
     monkeypatch.setattr(forecast_service, "time", SimpleNamespace(monotonic=lambda: now[0]))
     service = forecast_service.ForecastService()
-    monkeypatch.setattr(weather_tools, "_service", service)
     mcp = FastMCP("cleanup-test")
-    weather_tools.register_tools(mcp)
+    weather_tools.register_tools(mcp, service)
 
     async def scenario() -> None:
         for _ in range(10):

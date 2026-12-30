@@ -5,6 +5,9 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Resolve and validate startup settings before creating the forecast service.
+- Apply the hosted cache TTL when streamable-http is selected through the CLI.
+- Close the upstream HTTP client on server exit and avoid creating it during import.
 - Keep dependency installs on MCP SDK 1.x, which provides the FastMCP API used
   by this server; SDK 2.x requires a separate migration.
 - Apply one per-session quota across every MCP Tool, including `api_status`, on
