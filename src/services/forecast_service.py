@@ -82,15 +82,23 @@ class RateLimiter:
     def __init__(self, max_calls: int, window_seconds: int) -> None:
         self._max_calls = max_calls
         self._window = window_seconds
-        self._calls: dict[str, deque[float]] = defaultdict(deque)
+        self._calls: dict[object, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
-    def allow(self, client_key: str) -> bool:
+    def allow(self, client_key: object) -> bool:
         """Return True if the call is allowed, False if rate-limited."""
-        now = time.monotonic()
         with self._lock:
+            now = time.monotonic()
+            # Sweep all inactive identities, including clients that never return.
+            expired = [
+                key
+                for key, calls in self._calls.items()
+                if not calls or now - calls[-1] >= self._window
+            ]
+            for key in expired:
+                del self._calls[key]
             window = self._calls[client_key]
-            while window and now - window[0] > self._window:
+            while window and now - window[0] >= self._window:
                 window.popleft()
             if len(window) >= self._max_calls:
                 return False
@@ -199,6 +207,18 @@ def _fmt_time(iso: str) -> str:
         return iso
 
 
+def _fmt_period(start: str, end: str) -> str:
+    try:
+        first = datetime.fromisoformat(start)
+        last = datetime.fromisoformat(end)
+    except ValueError:
+        return f"Period {_fmt_time(start)} to {_fmt_time(end)}"
+
+    if first.date() == last.date():
+        return f"Period {first:%a %d %b %H:%M}-{last:%H:%M} UTC"
+    return f"Period {first:%a %d %b %H:%M} to {last:%a %d %b %H:%M} UTC"
+
+
 def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int | None = None) -> str:
     """Produce LLM-friendly text from parsed forecast dicts.
 
@@ -212,7 +232,7 @@ def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int | None =
     for entry in forecasts:
         start, end = entry["from"], entry["to"]
         if entry["is_period"]:
-            label = f"Forecast Period: {_fmt_time(start)} to {_fmt_time(end)}"
+            label = _fmt_period(start, end)
             precip = entry.get("precip_mm")
             parts = [label, f"Precip: {precip} mm" if precip is not None else "Precip: n/a"]
             if entry.get("symbol"):
@@ -266,9 +286,9 @@ class ForecastService:
         client: MetEireannClient | None = None,
         cache_ttl: int | None = None,
         cache_maxsize: int | None = None,
+        rate_limit: int | None = None,
+        rate_window: int | None = None,
     ) -> None:
-        self._client = client or MetEireannClient()
-
         if cache_ttl is None:
             env_ttl = os.environ.get("CACHE_TTL_SECONDS")
             if env_ttl:
@@ -286,11 +306,16 @@ class ForecastService:
 
         self._cache: TTLCache = TTLCache(maxsize=cache_maxsize, ttl=cache_ttl)
 
-        rate_limit = int(os.environ.get("RATE_LIMIT_PER_CLIENT", str(_DEFAULT_RATE_LIMIT)))
-        rate_window = int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", str(_DEFAULT_RATE_WINDOW)))
+        if rate_limit is None:
+            rate_limit = int(os.environ.get("RATE_LIMIT_PER_CLIENT", str(_DEFAULT_RATE_LIMIT)))
+        if rate_window is None:
+            rate_window = int(
+                os.environ.get("RATE_LIMIT_WINDOW_SECONDS", str(_DEFAULT_RATE_WINDOW))
+            )
         self._rate_limiter = RateLimiter(max_calls=rate_limit, window_seconds=rate_window)
+        self._client = client or MetEireannClient()
 
-    def check_rate_limit(self, client_key: str = "default") -> str | None:
+    def check_rate_limit(self, client_key: object = "default") -> str | None:
         """Return an error string if rate-limited, else None."""
         if not self._rate_limiter.allow(client_key):
             return "Rate limit exceeded. Please wait a moment before making more requests."

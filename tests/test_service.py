@@ -109,9 +109,9 @@ def test_forecast_periods_keep_their_bounds_and_do_not_repeat_instants():
     assert text == _format_forecasts(rows, max_entries=1)
     instant, short, long = text.splitlines()
     assert "14.2°C" in instant and "Wind:" in instant and "Precip:" not in instant
-    assert "12:00 UTC" in short and "13:00 UTC" in short
+    assert "Period Sun 26 Apr 12:00-13:00 UTC" in short
     assert "0.2 mm" in short and "LightRain" in short
-    assert "12:00 UTC" in long and "18:00 UTC" in long
+    assert "Period Sun 26 Apr 12:00-18:00 UTC" in long
     assert "2.4 mm" in long and "Rain" in long
     assert "Temp:" not in short + long
 
@@ -129,8 +129,8 @@ def test_point_forecast_preserves_periods_without_instant_readings():
 
     warnings, dry, cloudy = service.get_point_forecast(53.35, -6.26).splitlines()
     assert "met.ie/warnings" in warnings
-    assert "17:00 UTC" in dry and "0.0 mm" in dry
-    assert "18:00 UTC" in cloudy and "00:00 UTC" in cloudy
+    assert "Period Sun 26 Apr 17:00-18:00 UTC" in dry and "0.0 mm" in dry
+    assert "Period Sun 26 Apr 18:00 to Mon 27 Apr 00:00 UTC" in cloudy
     assert "Cloud" in cloudy and "mm" not in cloudy
     assert "Temp:" not in dry + cloudy
 
