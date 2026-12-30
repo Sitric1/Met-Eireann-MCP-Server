@@ -207,25 +207,41 @@ def _fmt_time(iso: str) -> str:
         return iso
 
 
+def _fmt_period(start: str, end: str) -> str:
+    try:
+        first = datetime.fromisoformat(start)
+        last = datetime.fromisoformat(end)
+    except ValueError:
+        return f"Period {_fmt_time(start)} to {_fmt_time(end)}"
+
+    if first.date() == last.date():
+        return f"Period {first:%a %d %b %H:%M}-{last:%H:%M} UTC"
+    return f"Period {first:%a %d %b %H:%M} to {last:%a %d %b %H:%M} UTC"
+
+
 def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int | None = None) -> str:
     """Produce LLM-friendly text from parsed forecast dicts.
 
-    Merges point-in-time entries with the next period's precipitation.
-    When max_entries is None, all entries are included.
+    Limit distinct start times, never split the Forecast Periods at a given start.
+    Sort by end time and text so overlapping periods are independent of XML order.
     """
-    # Split into point-in-time and period entries.
-    instant = [f for f in forecasts if not f["is_period"]]
-    periods = {f["from"]: f for f in forecasts if f["is_period"]}
-
-    if not instant:
+    if not forecasts:
         return "No forecast data available."
 
-    entries = instant if max_entries is None else instant[:max_entries]
+    rows: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for entry in forecasts:
+        start, end = entry["from"], entry["to"]
+        if entry["is_period"]:
+            label = _fmt_period(start, end)
+            precip = entry.get("precip_mm")
+            parts = [label, f"Precip: {precip} mm" if precip is not None else "Precip: n/a"]
+            if entry.get("symbol"):
+                parts.append(f"Symbol: {entry['symbol']}")
+            rows[start].add((end, " | ".join(parts)))
+            continue
 
-    lines: list[str] = []
-    for entry in entries:
         time_str = _fmt_time(entry["from"])
-        parts: list[str] = [time_str]
+        parts = [time_str]
 
         temp = entry.get("temperature_c")
         parts.append(f"Temp: {temp:.1f}°C" if temp is not None else "Temp: n/a")
@@ -251,19 +267,10 @@ def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int | None =
         if cloud is not None:
             parts.append(f"Cloud: {cloud:.0f}%")
 
-        # Pick up precipitation from the matching period entry.
-        period = periods.get(entry["from"])
-        if period:
-            precip = period.get("precip_mm")
-            if precip is not None:
-                parts.append(f"Precip: {precip:.1f} mm")
-            symbol = period.get("symbol")
-            if symbol:
-                parts.append(f"({symbol})")
+        rows[start].add((end, " | ".join(parts)))
 
-        lines.append(" | ".join(parts))
-
-    return "\n".join(lines)
+    starts = sorted(rows)[:max_entries]
+    return "\n".join(line for start in starts for _, line in sorted(rows[start]))
 
 
 # ---------------------------------------------------------------------------

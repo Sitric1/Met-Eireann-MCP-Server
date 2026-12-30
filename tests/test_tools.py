@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.tools.weather_tools import register_tools
+from tests.test_service import _make_service_with_mock_xml
 
 _SAMPLE_FORECAST = (
     "Sat 26 Apr 12:00 UTC | Temp: 14.2°C | Humidity: 75% | Wind: 22 km/h SW (Moderate breeze)"
@@ -60,6 +61,23 @@ def test_get_weather_calls_service_with_coords():
     result = h["get_weather"](lat=53.35, lon=-6.26)
     svc.get_point_forecast.assert_called_once_with(53.35, -6.26)
     assert result == _SAMPLE_FORECAST
+
+
+def test_get_weather_keeps_hourly_and_six_hourly_periods():
+    service = _make_service_with_mock_xml("""
+    <weatherdata><product class="pointData">
+      <time from="2026-12-30T12:00:00Z" to="2026-12-30T18:00:00Z">
+        <location><precipitation value="2.45"/><symbol id="Rain"/></location>
+      </time>
+      <time from="2026-12-30T12:00:00Z" to="2026-12-30T13:00:00Z">
+        <location><precipitation value="0.12"/><symbol id="LightRain"/></location>
+      </time>
+    </product></weatherdata>""")
+    tools = _collect_tools(service)
+    result = tools["get_weather"](lat=53.35, lon=-6.26)
+
+    assert "Period Wed 30 Dec 12:00-13:00 UTC | Precip: 0.12 mm | Symbol: LightRain" in result
+    assert "Period Wed 30 Dec 12:00-18:00 UTC | Precip: 2.45 mm | Symbol: Rain" in result
 
 
 def test_get_weather_returns_string():

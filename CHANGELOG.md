@@ -16,6 +16,9 @@ All notable changes to this project are documented in this file.
   the configured window boundary, and reclaim inactive client records on later calls.
 - Add MCP-facing regression coverage for both Transports, upstream blocking,
   client isolation, expiry, anonymous fallback, and inactive-record cleanup.
+- Show precipitation and symbols with their Forecast Period boundaries, including
+  overlapping periods and those without a matching instant reading.
+- Display precipitation without rounding it to one decimal place.
 
 ## [0.3.0] - 2026-12-28
 
