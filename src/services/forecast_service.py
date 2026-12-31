@@ -6,6 +6,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from datetime import datetime
+from html.parser import HTMLParser
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -273,6 +274,98 @@ def _format_forecasts(forecasts: list[dict[str, Any]], max_entries: int | None =
     return "\n".join(line for start in starts for _, line in sorted(rows[start]))
 
 
+class _WarningText(HTMLParser):
+    """Keep the text of inline elements and separate paragraphs and list items."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"p", "br", "div", "li"}:
+            self.parts.append("\n")
+        if tag == "li":
+            self.parts.append("• ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"p", "div", "li"}:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+
+def _warning_text(field: ET.Element | None) -> str:
+    if field is None:
+        return ""
+    # The RSS feed escapes HTML in descriptions. Preserve child elements too
+    # when the XML contains inline tags instead of escaped text or CDATA.
+    text = ET.tostring(field, encoding="unicode") if len(field) else field.text or ""
+    parser = _WarningText()
+    parser.feed(text)
+    parser.close()
+    lines = "".join(parser.parts).splitlines()
+    return "\n  ".join(" ".join(line.split()) for line in lines if line.strip())
+
+
+def _format_warnings(root: ET.Element) -> str:
+    """Summarise the RSS channel without treating an unrecognised feed as empty."""
+    if root.tag != "rss" or len(root) != 1 or root[0].tag != "channel":
+        raise ValueError("Expected one RSS channel")
+
+    channel = root[0]
+    items = channel.findall("item")
+    if items != root.findall(".//{*}item"):
+        raise ValueError("Unexpected RSS item structure")
+    channel_title = (channel.findtext("title") or "").strip()
+    if channel_title and "warning" not in channel_title.casefold():
+        raise ValueError("Expected the Weather Warnings channel")
+
+    if not items:
+        # Only known channel metadata is evidence of an empty feed. An error
+        # element or a new format for warnings must never mean "no warnings".
+        metadata = {
+            "title",
+            "link",
+            "description",
+            "copyright",
+            "language",
+            "pubDate",
+            "lastBuildDate",
+            "ttl",
+            "generator",
+            "{http://www.w3.org/2005/Atom}link",
+        }
+        # A title such as "Weather Warnings Unavailable" contains "warnings"
+        # too. Require the provider's channel name before giving an all-clear.
+        title = " ".join(channel_title.casefold().split()).replace("éireann", "eireann")
+        if (
+            title not in {"met eireann warnings", "met eireann weather warnings"}
+            or len(channel.findall("title")) != 1
+            or any((part or "").strip() for part in (root.text, channel.text, channel.tail))
+            or any(
+                field.tag not in metadata or len(field) or (field.tail or "").strip()
+                for field in channel
+            )
+        ):
+            raise ValueError("Unrecognised empty warnings channel")
+        return f"No active weather warnings for Ireland.\nCheck {_WARNINGS_URL} for details."
+
+    lines = [f"Active Met Éireann weather warnings ({len(items)}):"]
+    for item in items:
+        title = _warning_text(item.find("title")) or "Unknown warning"
+        desc = _warning_text(item.find("description"))
+        link = (item.findtext("link") or "").strip()
+        entry = f"- {title}"
+        if desc:
+            entry += f": {desc}"
+        if link:
+            entry += f"\n  {link}"
+        lines.append(entry)
+    lines.append(f"\nFull details: {_WARNINGS_URL}")
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # Service
 # ---------------------------------------------------------------------------
@@ -370,30 +463,10 @@ class ForecastService:
     def get_weather_alerts(self) -> str:
         """Fetch active Met Éireann weather warnings from the official RSS feed."""
         try:
-            root = self._client.get_warnings_rss()
+            return _format_warnings(self._client.get_warnings_rss())
         except Exception as exc:
+            logger.warning("Weather Warnings feed unavailable: %s", exc)
             return (
-                "Could not fetch active warnings from the Met Éireann RSS feed "
-                f"({exc}).\nCheck current warnings at: {_WARNINGS_URL}"
+                "Met Éireann weather warnings are currently unavailable.\n"
+                f"Check {_WARNINGS_URL} for updates."
             )
-
-        items = root.findall(".//item")
-        if not items:
-            return (
-                "No active weather warnings for Ireland.\n"
-                "Check https://www.met.ie/warnings for details."
-            )
-
-        lines = [f"Active Met Éireann weather warnings ({len(items)}):"]
-        for item in items:
-            title = (item.findtext("title") or "Unknown warning").strip()
-            desc = (item.findtext("description") or "").strip()
-            link = (item.findtext("link") or "").strip()
-            entry = f"- {title}"
-            if desc:
-                entry += f": {desc}"
-            if link:
-                entry += f"\n  {link}"
-            lines.append(entry)
-        lines.append(f"\nFull details: {_WARNINGS_URL}")
-        return "\n".join(lines)

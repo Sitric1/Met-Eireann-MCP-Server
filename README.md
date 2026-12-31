@@ -46,6 +46,12 @@ The API returns XML in the [Met.no locationforecast 1.9](https://api.met.no/weat
 Every forecast response includes a licence-mandated warnings line pointing to
 https://www.met.ie/warnings.
 
+`get_weather_alerts` shows each Weather Warning in plain text with its detail link
+when supplied. It reports no active warnings only when the RSS channel has
+a recognised Met Éireann warnings title, known metadata and no items.
+If the feed cannot be read, check
+[Met Éireann](https://www.met.ie/warnings) for current warnings.
+
 Temperature and wind are readings at a single time. Each **Forecast Period**
 has its own line showing the UTC start and end, precipitation and any weather
 symbol, even without a reading at the start. `Precip: n/a` means the amount

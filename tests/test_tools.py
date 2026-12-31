@@ -2,8 +2,12 @@
 
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
+import respx
 
+from src.clients.met_eireann import _WARNINGS_RSS_URL, MetEireannClient
+from src.services.forecast_service import ForecastService
 from src.tools.weather_tools import register_tools
 from tests.test_service import _make_service_with_mock_xml
 
@@ -122,6 +126,97 @@ def test_get_forecast_by_city_unknown_returns_error_string():
 # ---------------------------------------------------------------------------
 # get_weather_alerts
 # ---------------------------------------------------------------------------
+
+
+def _warnings_from_rss(xml: str, status: int = 200) -> str:
+    """Call the registered MCP Tool, replacing only the upstream HTTP response."""
+    with respx.mock() as router, MetEireannClient(max_retries=1) as client:
+        router.get(_WARNINGS_RSS_URL).mock(return_value=httpx.Response(status, text=xml))
+        tools = _collect_tools(ForecastService(client=client))
+        return tools["get_weather_alerts"]()
+
+
+def test_weather_warnings_keep_plain_text_and_distinct_detail_links():
+    result = _warnings_from_rss("""
+    <rss version="2.0"><channel>
+      <title>Met Éireann Warnings</title>
+      <item>
+        <title>Yellow Wind</title>
+        <description>&lt;p&gt;Gusts of &lt;strong&gt;90&lt;/strong&gt;&amp;nbsp;km/h.&lt;/p&gt;
+          &lt;ul&gt;&lt;li&gt;Fallen branches&lt;/li&gt;&lt;li&gt;Delays&lt;/li&gt;&lt;/ul&gt;
+        </description>
+        <link>https://cap.met.ie/first.xml</link>
+      </item>
+      <item>
+        <title>Yellow Wind</title>
+        <description><![CDATA[<p>Wind &amp; rain.<br>Take care.</p>]]></description>
+        <link>https://cap.met.ie/second.xml</link>
+      </item>
+    </channel></rss>""")
+
+    assert result.count("Yellow Wind") == 2
+    assert "Gusts of 90 km/h." in result
+    assert "Fallen branches" in result and "Delays" in result
+    assert "Wind & rain." in result and "Take care." in result
+    assert "<" not in result and "&nbsp;" not in result
+    assert "https://cap.met.ie/first.xml" in result
+    assert "https://cap.met.ie/second.xml" in result
+    assert "https://www.met.ie/warnings" in result
+
+
+def test_weather_warnings_with_missing_optional_fields():
+    result = _warnings_from_rss("""
+    <rss><channel>
+      <item><title>Orange Rain</title></item>
+      <item><title> </title><description><p>Risk of <b>flooding</b>.</p></description></item>
+    </channel></rss>""")
+    assert "- Orange Rain" in result
+    assert "- Unknown warning: Risk of flooding." in result
+    assert "https://www.met.ie/warnings" in result
+
+
+def test_weather_warnings_empty_feed():
+    result = _warnings_from_rss(
+        """<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>
+          <title>Met Éireann Warnings</title>
+          <atom:link rel="self" href="https://www.met.ie/warningsxml/rss.xml"/>
+          <description>Official Weather Warnings</description>
+        </channel></rss>"""
+    )
+    assert "No active weather warnings" in result
+    assert "https://www.met.ie/warnings" in result
+
+
+def _warning_channel(content: str) -> str:
+    return f"<rss><channel><title>Met Éireann Warnings</title>{content}</channel></rss>"
+
+
+@pytest.mark.parametrize(
+    ("response", "status"),
+    [
+        ("<html><body>Maintenance</body></html>", 200),
+        ("<weatherdata><product/></weatherdata>", 200),
+        ("<rss/>", 200),
+        ("<rss><channel/></rss>", 200),
+        (_warning_channel("<items><item/></items>"), 200),
+        (_warning_channel("<error>Offline</error>"), 200),
+        (_warning_channel("<entry>Orange</entry>"), 200),
+        (_warning_channel("<title>News</title>"), 200),
+        (_warning_channel("Offline"), 200),
+        (_warning_channel("<description><entry>Orange</entry></description>"), 200),
+        ("<rss><channel><title>Weather Warnings Unavailable</title></channel></rss>", 200),
+        ("<rss><channel><title>News</title></channel></rss>", 200),
+        ("<rss><channel/><channel/></rss>", 200),
+        ("<rss><channel/><item><title>Orange</title></item></rss>", 200),
+        ("<rss><channel>", 200),
+        ("Service error", 503),
+    ],
+)
+def test_weather_warnings_unavailable(response: str, status: int):
+    result = _warnings_from_rss(response, status)
+    assert "warnings are currently unavailable" in result.lower()
+    assert "No active" not in result
+    assert "https://www.met.ie/warnings" in result
 
 
 def test_get_weather_alerts_delegates_to_service():

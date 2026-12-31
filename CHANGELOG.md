@@ -5,6 +5,8 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Distinguish an unavailable Weather Warnings feed from an empty one.
+- Show warning descriptions as plain text and keep each warning's detail link.
 - Resolve and validate startup settings before creating the forecast service.
 - Apply the hosted cache TTL when streamable-http is selected through the CLI.
 - Close the upstream HTTP client on server exit and avoid creating it during import.
