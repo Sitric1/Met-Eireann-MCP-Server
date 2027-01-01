@@ -194,6 +194,22 @@ pytest --cov=src                # with coverage
 pre-commit run --all-files      # ruff, mypy and the offline tests
 ```
 
+### Check the built package
+
+CI builds the wheel, installs it in a clean environment and uses it through an
+MCP client. To do the same on Linux or macOS:
+
+```bash
+pip install build
+python -m build
+env_dir="$(mktemp -d)"
+python -m venv "$env_dir"
+"$env_dir/bin/pip" install dist/*.whl
+"$env_dir/bin/python" -I tests/check_installed_package.py
+```
+
+If `dist/` holds wheels from earlier versions, delete it before building.
+
 ### Project structure
 
 ```
@@ -218,7 +234,8 @@ Met-Eireann-MCP-Server/
 │   ├── test_tools.py
 │   ├── test_main.py
 │   ├── test_mcp_rate_limits.py
-│   └── test_integration.py
+│   ├── test_integration.py
+│   └── check_installed_package.py   # run by CI against the built wheel
 └── docs/
     └── adr/                         # architecture decision records
 ```
