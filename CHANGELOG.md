@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Pull request template, issue forms, `SECURITY.md` and `AGENTS.md`.
+
+### Changed
+- `pytest` runs offline by default; use `pytest -m integration` for the live tests.
+- Rewrite the contributor guide, and document installing from GitHub because the
+  package is not on PyPI yet.
+
 ### Fixed
 - Distinguish an unavailable Weather Warnings feed from an empty one.
 - Show warning descriptions as plain text and keep each warning's detail link.

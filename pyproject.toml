@@ -36,8 +36,9 @@ packages = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not integration'"
 markers = [
-    "integration: live API smoke tests (deselect with '-m \"not integration\"')",
+    "integration: live API smoke tests (run with 'pytest -m integration')",
 ]
 
 [tool.ruff]
