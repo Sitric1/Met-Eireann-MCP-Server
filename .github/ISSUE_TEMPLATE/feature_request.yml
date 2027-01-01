@@ -1,0 +1,22 @@
+name: Feature idea
+description: Suggest something new or better
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to be able to do?
+      placeholder: I'd like to ask my assistant about...
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Any thoughts on how it could work?
+      description: Optional.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Want to build it?
+      options:
+        - label: I'd like to work on this myself

@@ -70,26 +70,21 @@ All 26 counties plus major towns: Dublin, Cork, Galway, Limerick, Waterford, Kil
 ### Requirements
 
 - Python 3.11+
-- pip
+- pip and git
 
-### Install from PyPI
-
-```bash
-pip install met-eireann-mcp-server
-```
-
-### Install from source
+### Install
 
 ```bash
-git clone https://github.com/Sitric1/Met-Eireann-MCP-Server.git
-cd Met-Eireann-MCP-Server
-pip install -e ".[dev]"
+pip install git+https://github.com/Sitric1/Met-Eireann-MCP-Server.git
 ```
+
+The package isn't on PyPI yet. To work on the code, follow
+[CONTRIBUTING.md](CONTRIBUTING.md) instead.
 
 ### Run
 
 ```bash
-# stdio (default — for Claude Desktop and local MCP clients)
+# stdio (default, for Claude Desktop and local MCP clients)
 met-eireann-mcp
 
 # streamable-http (for hosted/remote deployments)
@@ -132,6 +127,10 @@ docker build -t met-eireann-mcp .
 docker run -p 8000:8000 met-eireann-mcp
 ```
 
+Hosted mode currently accepts requests addressed to `localhost` only. Public
+domains and IP addresses are rejected until
+[#12](https://github.com/Sitric1/Met-Eireann-MCP-Server/issues/12) is fixed.
+
 ---
 
 ## Configuration
@@ -170,29 +169,29 @@ accepted call leaves the window, including clients that never reconnect.
 
 ---
 
+## Contributing
+
+Contributions are welcome, including your first one. [CONTRIBUTING.md](CONTRIBUTING.md)
+covers setup, checks and opening a pull request.
+
+Please report security problems privately. See [SECURITY.md](SECURITY.md).
+
+---
+
 ## Development
 
 ### Run tests
 
 ```bash
-pytest                          # unit tests only
-pytest -m integration          # live API smoke tests
+pytest                          # offline tests only
+pytest -m integration           # live API smoke tests
 pytest --cov=src                # with coverage
 ```
 
-### Lint and type check
+### Run every check
 
 ```bash
-ruff check src/ tests/ main.py
-ruff format --check src/ tests/ main.py
-mypy src/ main.py
-```
-
-### Pre-commit hooks
-
-```bash
-pip install pre-commit
-pre-commit install
+pre-commit run --all-files      # ruff, mypy and the offline tests
 ```
 
 ### Project structure
@@ -201,9 +200,12 @@ pre-commit install
 Met-Eireann-MCP-Server/
 ├── main.py                          # MCP server entry point
 ├── pyproject.toml
+├── AGENTS.md                        # rules for AI coding tools
+├── CONTRIBUTING.md
 ├── GLOSSARY.md                      # domain language
 ├── Dockerfile
 ├── src/
+│   ├── config.py                    # startup settings
 │   ├── clients/
 │   │   └── met_eireann.py           # HTTP client (forecast + warnings RSS)
 │   ├── services/
@@ -215,6 +217,7 @@ Met-Eireann-MCP-Server/
 │   ├── test_service.py
 │   ├── test_tools.py
 │   ├── test_main.py
+│   ├── test_mcp_rate_limits.py
 │   └── test_integration.py
 └── docs/
     └── adr/                         # architecture decision records

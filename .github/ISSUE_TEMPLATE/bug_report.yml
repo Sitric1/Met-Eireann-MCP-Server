@@ -1,0 +1,31 @@
+name: Bug report
+description: Something isn't working
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. If the forecast itself seems wrong, compare it
+        with met.ie first: this server only passes on Met Éireann's data.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Paste any error message or tool output.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: I asked for the forecast for Galway in Claude Desktop and...
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup
+      description: Operating system, Python version and MCP client.
+      placeholder: Windows 11, Python 3.12, Claude Desktop
+    validations:
+      required: true
