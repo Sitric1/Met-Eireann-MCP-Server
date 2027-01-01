@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: monthly
+    # Keep the supported version ranges wide. Only change one when it excludes a new release.
+    versioning-strategy: increase-if-necessary
+    ignore:
+      # MCP SDK 2.x needs its own migration (see AGENTS.md).
+      - dependency-name: mcp
+        versions: [">=2"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
